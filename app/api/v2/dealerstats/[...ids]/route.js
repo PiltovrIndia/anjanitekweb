@@ -1,8 +1,5 @@
 import pool from '../../../db'
-// const OneSignal = require('onesignal-node')
 import { Keyverify } from '../../../secretverify';
-
-// const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
 // if 0, get all campuses list
 // else, get campus record of specifc campusId
 export async function GET(request,{params}) {

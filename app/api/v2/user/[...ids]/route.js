@@ -1,10 +1,6 @@
 import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
 import dayjs from 'dayjs'
-const OneSignal = require('onesignal-node')
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // API for updates to user data
 // params used for this API
 // key, type, userId, playerId
@@ -1013,7 +1009,7 @@ export async function GET(request,{params}) {
                     // return successful update
 
                     // add 'appVersion' with value 5 into the rows[0]
-                    rows[0].appVersion = '10';
+                    rows[0].appVersion = '11';
                     
                     if(rows[0].role == 'Dealer' || rows[0].role == 'dealer'){
                         let p = 'SELECT * from dealer WHERE dealerId ="'+rows[0].id+'"';

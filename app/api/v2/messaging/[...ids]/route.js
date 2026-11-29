@@ -2,10 +2,6 @@ import { send_notification } from '@/app/api/send_notification';
 import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
 import dayjs from 'dayjs'
-const OneSignal = require('onesignal-node')
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // create new officialrequest for outing by the Admins
 // key, what, oRequestId, type, duration, from, to, by, description, branch, year – Super admin
 // key, what, today – Super admin, Outing Issuer Admin, Outing Issuer

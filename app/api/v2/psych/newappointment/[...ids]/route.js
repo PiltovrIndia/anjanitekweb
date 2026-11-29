@@ -3,10 +3,6 @@ import pool from '../../../../db'
 import { Keyverify } from '../../../../secretverify';
 var mysql = require('mysql2')
 import dayjs from 'dayjs'
-const OneSignal = require('onesignal-node')
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // create new outing request by the student
 // returns the data on success
 // key, requestId, requestType, oRequestId, collegeId, description, requestFrom, requestTo, duration, isAllowed, requestDate, username, phoneNumber

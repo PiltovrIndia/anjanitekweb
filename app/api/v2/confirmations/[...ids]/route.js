@@ -1,10 +1,7 @@
 import { send_notification } from '@/app/api/send_notification';
 import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
-const OneSignal = require('onesignal-node')
 import dayjs from 'dayjs'
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // used for balance confirmations from the dealer
 // Admins will create a balance confirmation event
 

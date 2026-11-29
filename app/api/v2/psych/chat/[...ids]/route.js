@@ -3,10 +3,6 @@ import pool from '../../../../db'
 import { Keyverify } from '../../../../secretverify';
 var mysql = require('mysql2')
 import dayjs from 'dayjs'
-const OneSignal = require('onesignal-node')
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // create new chat and updates existing chat for a user
 export async function GET(request,{params}) {
 

@@ -337,7 +337,8 @@ export async function GET(request,{params}) {
                 const offset = Number.isSafeInteger(offsetValue) && offsetValue >= 0 ? offsetValue : 0;
                 const limit = 50;
                 const [rows] = await connection.query(
-                    `SELECT fr.sender AS id, COALESCE(NULLIF(u.name, ''), fr.sender) AS name
+                    `SELECT fr.sender AS id, COALESCE(NULLIF(u.name, ''), fr.sender) AS name,
+                            u.role, u.designation
                      FROM feed_reactions fr LEFT JOIN user u ON u.id = fr.sender
                      WHERE fr.feedId = ? AND fr.type = ?
                      ORDER BY fr.sentAt DESC, fr.id DESC LIMIT ? OFFSET ?`,

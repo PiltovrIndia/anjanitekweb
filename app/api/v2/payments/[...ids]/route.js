@@ -3,10 +3,6 @@ import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
 import dayjs from 'dayjs'
 import nodemailer from 'nodemailer';
-const OneSignal = require('onesignal-node')
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // params used for this API
 // Keyverify,stage,requestId,name,collegeId,role,status,updatedAt,comment, playerId,type,consentBy
 

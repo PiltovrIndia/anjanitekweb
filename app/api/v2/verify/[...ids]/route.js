@@ -2,10 +2,7 @@ import { randomUUID } from 'crypto';
 import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
 import nodemailer from 'nodemailer';
-const OneSignal = require('onesignal-node')
 import dayjs from 'dayjs'
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
 // this is used to verify the user and send OTP for authorizing into the system
 // returns the user data on success
 
@@ -149,7 +146,7 @@ export async function GET(request,{params}) {
                     // console.log("Preview URL: %s", nodemailer.getTestMessageUrl(info));
 
                     // add 'appVersion' with value 5 into the rows[0]
-                    rows[0].appVersion = '10';
+                    rows[0].appVersion = '11';
                     
                     // return the user data
                     // if user is a dealer, get dealer details

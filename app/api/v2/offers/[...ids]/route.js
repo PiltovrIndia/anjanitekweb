@@ -2,10 +2,6 @@ import { send_notification } from '@/app/api/send_notification';
 import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
 import dayjs from 'dayjs'
-const OneSignal = require('onesignal-node')
-
-const client = new OneSignal.Client(process.env.ONE_SIGNAL_APPID, process.env.ONE_SIGNAL_APIKEY)
-
 // this is to create offers to sell the remaining stock from AnjaniTek to the dealers
 export async function GET(request,{params}) {
 
