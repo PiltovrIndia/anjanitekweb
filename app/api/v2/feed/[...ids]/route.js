@@ -319,6 +319,34 @@ export async function GET(request,{params}) {
                 });
             }
 
+            // U13: people who liked a post, newest first.
+            if (params.ids[1] === 'U13') {
+                const postId = Number(params.ids[3]);
+                await getActiveActor(connection, params.ids[2]);
+                if (!Number.isSafeInteger(postId) || postId < 1) {
+                    connection.release();
+                    return json({ status: 400, success: false, message: 'Invalid post' }, 400);
+                }
+                const [posts] = await connection.execute('SELECT id FROM feed WHERE id = ? LIMIT 1', [postId]);
+                if (!posts.length) {
+                    connection.release();
+                    return json({ status: 404, success: false, message: 'Post not found' }, 404);
+                }
+                const url = new URL(request.url);
+                const offsetValue = Number(url.searchParams.get('offset') || 0);
+                const offset = Number.isSafeInteger(offsetValue) && offsetValue >= 0 ? offsetValue : 0;
+                const limit = 50;
+                const [rows] = await connection.query(
+                    `SELECT fr.sender AS id, COALESCE(NULLIF(u.name, ''), fr.sender) AS name
+                     FROM feed_reactions fr LEFT JOIN user u ON u.id = fr.sender
+                     WHERE fr.feedId = ? AND fr.type = ?
+                     ORDER BY fr.sentAt DESC, fr.id DESC LIMIT ? OFFSET ?`,
+                    [postId, LIKE_TYPE, limit + 1, offset]
+                );
+                connection.release();
+                return json({ status: 200, success: true, data: rows.slice(0, limit), hasMore: rows.length > limit });
+            }
+
             // U8: available post authors for the Feed author filter.
             if (params.ids[1] === 'U8') {
                 const requestUrl = new URL(request.url);
