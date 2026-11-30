@@ -105,6 +105,43 @@ export async function GET(request,{params}) {
                         return Response.json({status: 404, message:'No product found!'}, {status: 200})
                 }
             }
+            // get products by grouped tags (Designs v2)
+            // groups separated by "_", tag ids inside a group by ","
+            // OR within a group (e.g. several sizes), AND across groups (collection AND size AND finish)
+            // e.g. U3.1/39_12,13_45/0 => tag 39 AND (12 OR 13) AND 45
+            else if(params.ids[1] == 'U3.1'){
+                try {
+                    const groups = String(params.ids[2] || '')
+                        .split('_')
+                        .map(group => group.split(',').map(id => parseInt(id, 10)).filter(id => Number.isInteger(id)))
+                        .filter(group => group.length > 0);
+                    const offset = Math.max(parseInt(params.ids[3], 10) || 0, 0);
+
+                    if(groups.length == 0){
+                        return Response.json({status: 201, message:'No data found!'}, {status: 200})
+                    }
+
+                    const where = groups
+                        .map(group => '(' + group.map(() => 'FIND_IN_SET(?, tags)').join(' OR ') + ')')
+                        .join(' AND ');
+                    const values = groups.flat().map(String);
+
+                    const [rows, fields] = await connection.execute(`SELECT * from products WHERE ${where} LIMIT 20 OFFSET ${offset}`, values);
+                    const [countRows, countFields] = await connection.execute(`SELECT COUNT(*) as count from products WHERE ${where}`, values);
+                    const totalCount = countRows[0].count;
+
+                    if(rows.length > 0){
+                        return Response.json({status: 200, data: rows, count: totalCount, message:'Data found!'}, {status: 200})
+                    }
+                    else {
+                        return Response.json({status: 201, message:'No data found!'}, {status: 200})
+                    }
+                } catch (error) {
+                    return Response.json({status: 404, message:'No product found!'}, {status: 200})
+                } finally {
+                    connection.release();
+                }
+            }
             // get products by search
             else if(params.ids[1] == 'U4'){
                 try {
