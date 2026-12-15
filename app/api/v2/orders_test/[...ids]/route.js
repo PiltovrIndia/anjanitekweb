@@ -30,6 +30,7 @@ export async function GET(request,{params}) {
                     const requestUrl = new URL(request.url);
                     const search = (requestUrl.searchParams.get("search") || "").trim().slice(0, 100);
                     const executiveId = (requestUrl.searchParams.get("executiveId") || "").trim().slice(0, 100);
+                    const directId = (requestUrl.searchParams.get("directId") || "").trim().slice(0, 100);
                     const basketType = (requestUrl.searchParams.get("basketType") || "All").trim().toUpperCase();
                     const dealerState = (requestUrl.searchParams.get("dealerState") || "All").trim().slice(0, 100);
                     const fromDate = (requestUrl.searchParams.get("fromDate") || "").trim();
@@ -59,6 +60,21 @@ export async function GET(request,{params}) {
 
                     const where = ["o.isDeleted = 0"];
                     const queryParams = [];
+
+                    if (directId) {
+                        if (!userId || ["GlobalAdmin", "SuperAdmin"].includes(role)) {
+                            return Response.json({ status: 403, success: false, message: "Direct report access is required" }, { status: 403 });
+                        }
+                        const [directRows] = await connection.execute(
+                            "SELECT id FROM user WHERE id = ? AND mapTo = ? LIMIT 1",
+                            [directId, userId]
+                        );
+                        if (directRows.length === 0) {
+                            return Response.json({ status: 403, success: false, message: "User is not a direct report" }, { status: 403 });
+                        }
+                        where.push("o.userId = ?");
+                        queryParams.push(directId);
+                    }
 
                     if (executiveId) {
                         if (!["GlobalAdmin", "SuperAdmin"].includes(role)) {
@@ -278,6 +294,7 @@ export async function GET(request,{params}) {
 
                     WHERE o.cartId IN (${placeholders})
                         AND o.isDeleted = 0
+                        ${directId ? "AND o.userId = ?" : ""}
                         ${waitlistOnly ? "AND o.productionQty > 0" : ""}
                         ${hasDateRange ? "AND ((DATE(o.createdOn) BETWEEN ? AND ?) OR (DATE(o.modifiedOn) BETWEEN ? AND ?))" : ""}
                         ${hasDateRange && executiveId && productionFilter !== "All" ? "AND o.isProduction = ?" : ""}
@@ -289,6 +306,7 @@ export async function GET(request,{params}) {
 
                     const itemQueryParams = [
                         ...cartIds,
+                        ...(directId ? [directId] : []),
                         ...(hasDateRange ? [fromDate, toDate, fromDate, toDate] : []),
                         ...(hasDateRange && executiveId && productionFilter !== "All" ? [productionFilter] : []),
                     ];
@@ -378,6 +396,7 @@ export async function GET(request,{params}) {
                 try {
                     const status = params.ids[2];
                     const role = params.ids[3];
+                    const actorId = params.ids[4];
                     const requestUrl = new URL(request.url);
                     const search = (requestUrl.searchParams.get("search") || "").trim().slice(0, 100);
                     const waitlistOnly = requestUrl.searchParams.get("waitlist") === "1";
@@ -396,16 +415,22 @@ export async function GET(request,{params}) {
                         }, { status: 400 });
                     }
 
-                    if (!["GlobalAdmin", "SuperAdmin"].includes(role)) {
+                    if (!actorId) {
                         return Response.json({
-                            status: 403,
+                            status: 400,
                             success: false,
-                            message: "Executive order browsing is available to administrators only",
-                        }, { status: 403 });
+                            message: "A user ID is required",
+                        }, { status: 400 });
                     }
 
-                    const where = ["o.isDeleted = 0", "u.role = 'SalesExecutive'"];
+                    const isAdmin = ["GlobalAdmin", "SuperAdmin"].includes(role);
+                    const where = ["o.isDeleted = 0", isAdmin ? "u.role = 'SalesExecutive'" : "u.mapTo = ?"];
                     const values = [];
+                    if (!isAdmin) {
+                        values.push(actorId);
+                        where.push("(u.relatedTo LIKE ? OR u.id = ? OR o.userId = ? OR o.dealerId = ?)");
+                        values.push(`%${actorId}%`, actorId, actorId, actorId);
+                    }
 
                     if (status && status !== "All") {
                         where.push("o.status = ?");
@@ -1070,7 +1095,7 @@ export async function GET(request,{params}) {
                     // return Response.json({ status: 409, success: false, message: "Order item is already approved" });
                     // }
 
-                    if (["Rejected", "Cancelled"].includes(order.status)) {
+                    if (["Rejected", "Cancelled", "Dispatched"].includes(order.status)) {
                     await connection.rollback();
                     return Response.json({ status: 409, success: false, message: `Cannot approve ${order.status} item` });
                     }
@@ -1512,7 +1537,7 @@ export async function GET(request,{params}) {
                     const currentStatus = existingOrder.status;
                     let waitlistAllocations = [];
 
-                    if (currentStatus === 'SaleOrder') {
+                    if (currentStatus === 'SaleOrder' || currentStatus === 'Dispatched') {
                         await rejectConnection.rollback();
                         return Response.json({
                             status: 409,
@@ -1649,6 +1674,11 @@ export async function GET(request,{params}) {
                     const currentStatus = existingOrder.status;
                     let waitlistAllocations = [];
 
+                    if (currentStatus === 'Dispatched') {
+                        await oosConnection.rollback();
+                        return Response.json({ status: 409, success: false, message: 'Dispatched order items are read-only' });
+                    }
+
                     const actor = await resolveOrderActionActor(oosConnection, adminId);
                     if (!actor) {
                         await oosConnection.rollback();
@@ -1751,7 +1781,7 @@ export async function GET(request,{params}) {
                          SET status = 'Deleted', isDeleted = 1, modifiedOn = ?
                          WHERE id = ?
                          AND isDeleted = 0
-                         AND status NOT IN ('Approved', 'Deleted', 'Rejected', 'Cancelled')`,
+                         AND status NOT IN ('Approved', 'Deleted', 'Rejected', 'Cancelled', 'Dispatched')`,
                         [actionDate, orderId]
                     );
 
@@ -1852,16 +1882,16 @@ export async function GET(request,{params}) {
                     // Cancelled/Rejected items keep their status but any leftover
                     // productionQty is still cleared
                     const [result] = await saleOrderConnection.query(
-                        `UPDATE orders SET status = 'SaleOrder', productionQty = 0, modifiedOn = ? WHERE cartId = ? AND isDeleted = 0 AND status NOT IN ('Cancelled', 'Rejected')`,
+                        `UPDATE orders SET status = 'SaleOrder', productionQty = 0, modifiedOn = ? WHERE cartId = ? AND isDeleted = 0 AND status NOT IN ('Cancelled', 'Rejected', 'Dispatched')`,
                         [actionDate, cartId]
                     );
 
                     await saleOrderConnection.query(
-                        `UPDATE orders SET productionQty = 0, modifiedOn = ? WHERE cartId = ? AND isDeleted = 0 AND productionQty > 0`,
+                        `UPDATE orders SET productionQty = 0, modifiedOn = ? WHERE cartId = ? AND isDeleted = 0 AND status <> 'Dispatched' AND productionQty > 0`,
                         [actionDate, cartId]
                     );
 
-                    for (const item of items.filter((item) => !['Cancelled', 'Rejected'].includes(item.status))) {
+                    for (const item of items.filter((item) => !['Cancelled', 'Rejected', 'Dispatched'].includes(item.status))) {
                         await recordOrderAction(saleOrderConnection, {
                             orderId: item.id,
                             cartId: item.cartId,
@@ -2060,6 +2090,10 @@ export async function GET(request,{params}) {
                         await connection.rollback();
                         return Response.json({ status: 404, success: false, message: 'Order item not found' });
                     }
+                    if (order.status === 'Dispatched') {
+                        await connection.rollback();
+                        return Response.json({ status: 409, success: false, message: 'Dispatched order items are read-only' });
+                    }
                     if (order.design === nextDesign) {
                         await connection.rollback();
                         return Response.json({ status: 409, success: false, message: 'This design is already selected for the order item' });
@@ -2229,7 +2263,7 @@ export async function GET(request,{params}) {
                 try {
                     await connection.beginTransaction();
                     const [orderRows] = await connection.query(
-                        `SELECT id, cartId
+                        `SELECT id, cartId, status
                          FROM orders
                          WHERE id = ? AND isDeleted = 0
                          FOR UPDATE`,
@@ -2239,6 +2273,11 @@ export async function GET(request,{params}) {
                     if (!order) {
                         await connection.rollback();
                         return Response.json({ status: 404, success: false, message: 'Order item not found' });
+                    }
+
+                    if (order.status === 'Dispatched') {
+                        await connection.rollback();
+                        return Response.json({ status: 409, success: false, message: 'Dispatched order items are read-only' });
                     }
 
                     const actor = await resolveOrderActionActor(connection, actorId);
@@ -2494,6 +2533,45 @@ export async function GET(request,{params}) {
                     connection.release();
                 }
             }
+            // Dispatch a single Sale Order without changing its stock reservations.
+            else if (params.ids[1] === 'U0.18') {
+                const orderId = params.ids[2];
+                const actorId = params.ids[3];
+                try {
+                    await connection.beginTransaction();
+                    const [actors] = await connection.query(
+                        'SELECT id, name, role FROM user WHERE id = ? AND isActive = 1 LIMIT 1',
+                        [actorId || '']
+                    );
+                    const actor = actors[0];
+                    if (!actor || !['GlobalAdmin', 'SuperAdmin'].includes(actor.role)) {
+                        await connection.rollback();
+                        return Response.json({ status: 403, success: false, message: 'An active administrator is required to dispatch orders' }, { status: 403 });
+                    }
+                    const [orders] = await connection.query(
+                        'SELECT id, cartId, status FROM orders WHERE id = ? AND isDeleted = 0 FOR UPDATE',
+                        [orderId || '']
+                    );
+                    const order = orders[0];
+                    if (!order || order.status !== 'SaleOrder') {
+                        await connection.rollback();
+                        return Response.json({ status: order ? 409 : 404, success: false, message: order ? 'Only Sale Order items can be dispatched' : 'Order item not found' });
+                    }
+                    const [[clock]] = await connection.query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS actionOn");
+                    await connection.query("UPDATE orders SET status = 'Dispatched', modifiedOn = ? WHERE id = ?", [clock.actionOn, order.id]);
+                    await recordOrderAction(connection, { orderId: order.id, cartId: order.cartId, actor, actionType: 'Dispatched', actionOn: clock.actionOn });
+                    await connection.commit();
+                    return Response.json({ status: 200, success: true, message: 'Order item dispatched', data: {
+                        orderId: order.id, modifiedOn: clock.actionOn, lastActionOn: clock.actionOn,
+                        lastActionById: actor.id, lastActionByName: actor.name, lastActionType: 'Dispatched',
+                    } });
+                } catch (error) {
+                    await connection.rollback();
+                    return Response.json({ status: 500, success: false, message: 'Failed to dispatch order item' });
+                } finally {
+                    connection.release();
+                }
+            }
             // change a PRM order item to STD when its full requested quantity is available
             // /U0.11/$orderId/$actorId/$actionDate?notes=
             else if (params.ids[1] === "U0.11") {
@@ -2522,6 +2600,10 @@ export async function GET(request,{params}) {
                     if (!order) {
                         await connection.rollback();
                         return Response.json({ status: 404, success: false, message: 'Order item not found' });
+                    }
+                    if (order.status === 'Dispatched') {
+                        await connection.rollback();
+                        return Response.json({ status: 409, success: false, message: 'Dispatched order items are read-only' });
                     }
                     if (order.stockType !== 'prm') {
                         await connection.rollback();
@@ -2669,6 +2751,10 @@ export async function GET(request,{params}) {
                     if (!order) {
                         await connection.rollback();
                         return Response.json({ status: 404, success: false, message: 'Order item not found' });
+                    }
+                    if (order.status === 'Dispatched') {
+                        await connection.rollback();
+                        return Response.json({ status: 409, success: false, message: 'Dispatched order items are read-only' });
                     }
                     if (order.stockType !== 'std') {
                         await connection.rollback();
@@ -3954,6 +4040,10 @@ function getAdminBasketStatus(order) {
   if (totalItems === 0) {
     return "No Items";
   }
+
+  const dispatchedItems = order.items.filter((item) => item.status === 'Dispatched').length;
+  if (dispatchedItems === totalItems) return 'Dispatched';
+  if (dispatchedItems > 0) return 'Partially Dispatched';
 
   if(order.status === "SaleOrder"){
     return "Sale Order";

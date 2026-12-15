@@ -32,6 +32,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/app/components/ui/sidebar"
 
 function buildSidebarUser(userData = {}) {
@@ -92,25 +93,19 @@ function getNavigationSections(role) {
   return sections
 }
 
-function getHomeHref(role) {
-  if (role === "SuperAdmin" || role === "SalesManager") return "/dashboard"
-  return "/dealers"
-}
-
 export function AppSidebar({ userData, ...props }) {
   const sidebarUser = buildSidebarUser(userData)
   const sections = getNavigationSections(userData?.role)
-  const homeHref = getHomeHref(userData?.role)
+  const { toggleSidebar } = useSidebar()
   const pathname = usePathname()
   const isDocumentationActive = pathname === "/documentation"
 
   return (
-    <Sidebar variant="inset" collapsible="icon" {...props}>
+    <Sidebar variant="inset" collapsible="offcanvas" {...props}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild>
-              <Link href={homeHref}>
+            <SidebarMenuButton size="lg" onClick={toggleSidebar} aria-label="Close navigation" title="Close navigation">
                 <div className="relative flex size-10 items-center justify-center overflow-hidden rounded-xl bg-sidebar-primary-foreground text-sidebar-primary-foreground">
                   <Image src="/anjani_logo.webp" alt="Anjani Tek" fill className="object-cover" sizes="40px" />
                 </div>
@@ -118,7 +113,6 @@ export function AppSidebar({ userData, ...props }) {
                   <span className="truncate text-sm font-semibold">Anjani Tek</span>
                   <span className="truncate text-xs text-sidebar-foreground/70">Sales workspace</span>
                 </div>
-              </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

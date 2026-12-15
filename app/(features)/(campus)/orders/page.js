@@ -204,6 +204,9 @@ fetch(`/api/v2/orders_test/${pass}/U0.15/${orderId}/${actorId}/${actionDate}`, {
     },
 });
 
+const dispatchOrderAPI = (pass, orderId, actorId) =>
+fetch(`/api/v2/orders_test/${pass}/U0.18/${orderId}/${actorId}`, { method: 'GET' });
+
 const rejectSaleOrderAPI = async (pass, orderId, actorId, actionDate, reason) =>
 fetch(`/api/v2/orders_test/${pass}/U0.17/${orderId}/${actorId}/${actionDate}?${new URLSearchParams({ reason }).toString()}`, {
     method: 'GET',
@@ -390,6 +393,7 @@ export default function OrdersV2() {
     const [saleOrderRejectTarget, setSaleOrderRejectTarget] = useState(null)
     const [saleOrderRejectReason, setSaleOrderRejectReason] = useState('')
     const [saleOrderRejectingId, setSaleOrderRejectingId] = useState(null)
+    const [dispatchingOrderId, setDispatchingOrderId] = useState(null)
     const reviewDesignTimer = useRef(null)
     const reviewDesignRef = useRef(null)
     const ordersEndRef = useRef(null)
@@ -808,7 +812,9 @@ export default function OrdersV2() {
                     stockTypes: [...new Set(rows.map((item) => item.stockType).filter(Boolean))],
                     basketTypes: [...new Set(rows.map((item) => Number(item.designType) === 1 ? 'ATL' : Number(item.designType) === 2 ? 'VCL' : null).filter(Boolean))],
                     requestTypes: [...new Set(rows.map((item) => Number(item.productionQty || 0) > 0 ? 'Production' : 'Current'))],
-                    statuses: order.orderStatus
+                    statuses: rows.some((item) => item.status === 'Dispatched')
+                        ? getStatusCounts(rows)
+                        : order.orderStatus
                         ? [{ label: order.orderStatus, count: 1 }]
                         : getStatusCounts(rows),
                 }
@@ -876,6 +882,7 @@ export default function OrdersV2() {
         if (status === 'Modified') return 'bg-yellow-100 text-yellow-700'
         if (status === 'OutOfStock') return 'bg-orange-100 text-orange-700'
         if (status === 'SaleOrder') return 'bg-emerald-100 text-emerald-700'
+        if (status === 'Dispatched') return 'bg-blue-100 text-blue-700'
         if (status === 'InReview') return 'bg-sky-100 text-sky-700'
         return 'bg-gray-100 text-gray-700'
     }
@@ -981,7 +988,7 @@ export default function OrdersV2() {
 
     function buildOrderDownloadRows(allOrders = []) {
         return allOrders.flatMap((res) => {
-            const buildRow = (batchNo, rowApprovedQty = res.approvedQty, rowProductionQty = 0) => ({
+            const buildRow = (batchNo, rowApprovedQty = res.approvedQty, rowProductionQty = 0, rowRequestedQty = res.requestedQty) => ({
                 Basket: res.cartId || '-',
                 // orderId: res.id,
                 dealerName: res.dealer || '-',
@@ -992,7 +999,7 @@ export default function OrdersV2() {
                 design: res.design || '-',
                 productName: res.name || '-',
                 // productId: res.productId || '-',
-                requestedQty: Number(res.requestedQty || 0),
+                requestedQty: Number(rowRequestedQty || 0),
                 approvedQty: Number(rowApprovedQty || 0),
                 productionQty: Number(rowProductionQty || 0),
                 batchNo,
@@ -1012,17 +1019,27 @@ export default function OrdersV2() {
                 return [buildRow('-', res.approvedQty, res.productionQty)];
             }
 
-            // Each allocation is an approved quantity from one batch. Production is
-            // order-level, so export it only once rather than repeating it per batch.
             const allocationRows = allocations.map((alloc) => {
                 const allocatedQty = Number(alloc.qty || 0);
-                return buildRow(alloc.batchId || 'UNNAMED', allocatedQty, 0);
+                return buildRow(alloc.batchId || 'UNNAMED', allocatedQty, 0, allocatedQty);
             });
             const productionQty = Number(res.productionQty || 0);
+            const allocatedQty = allocationRows.reduce((sum, row) => sum + row.approvedQty, 0);
+            const unallocatedApprovedQty = Number(res.approvedQty || 0) - allocatedQty;
+            const rows = [...allocationRows];
 
-            return productionQty > 0
-                ? [...allocationRows, buildRow('-', 0, productionQty)]
-                : allocationRows;
+            if (unallocatedApprovedQty !== 0) {
+                rows.push(buildRow('-', unallocatedApprovedQty, 0, unallocatedApprovedQty));
+            }
+            if (productionQty !== 0) {
+                rows.push(buildRow('-', 0, productionQty, productionQty));
+            }
+
+            const requestedBalance = Number(res.requestedQty || 0) - rows.reduce((sum, row) => sum + row.requestedQty, 0);
+            if (requestedBalance !== 0) {
+                rows.push(buildRow('-', 0, 0, requestedBalance));
+            }
+            return rows;
         });
     }
 
@@ -1609,7 +1626,7 @@ export default function OrdersV2() {
                 setOrders(prev => prev.map(g => {
                     if (String(g.cartId) !== String(group.cartId)) return g;
 
-                    const updatedRows = g.rows.map(row => ['Cancelled', 'Rejected', 'Deleted'].includes(row.status)
+                    const updatedRows = g.rows.map(row => row.status === 'Dispatched' ? row : ['Cancelled', 'Rejected', 'Deleted'].includes(row.status)
                         ? { ...row, productionQty: 0 }
                         : { ...row, status: 'SaleOrder', productionQty: 0 });
 
@@ -1715,6 +1732,31 @@ export default function OrdersV2() {
             toast({ description: error.message || 'Failed to mark order item as Sale Order' });
         } finally {
             setSaleOrderOrderId(null);
+        }
+    }
+
+    async function handleDispatchOrder(order, event) {
+        event?.stopPropagation();
+        if (!canRejectSaleOrders || dispatchingOrderId || !order?.id) return;
+        if (!window.confirm(`Dispatch ${order.design || 'this order item'}? This item will become read-only.`)) return;
+        setDispatchingOrderId(order.id);
+        try {
+            const response = await dispatchOrderAPI(process.env.NEXT_PUBLIC_API_PASS, order.id, user?.id);
+            const result = await response.json();
+            if (!response.ok || result.status !== 200) throw new Error(result.message || 'Failed to dispatch order item');
+            const patch = { ...result.data, status: 'Dispatched' };
+            setOrders((previous) => previous.map((group) => {
+                if (!group.rows?.some((row) => String(row.id) === String(order.id))) return group;
+                const rows = group.rows.map((row) => String(row.id) === String(order.id) ? { ...row, ...patch } : row);
+                return { ...group, rows, first: rows[0], statuses: getStatusCounts(rows),
+                    lastActionById: patch.lastActionById, lastActionByName: patch.lastActionByName,
+                    lastActionType: patch.lastActionType, lastActionOn: patch.lastActionOn };
+            }));
+            toast({ description: 'Order item dispatched.' });
+        } catch (error) {
+            toast({ description: error.message || 'Failed to dispatch order item' });
+        } finally {
+            setDispatchingOrderId(null);
         }
     }
 
@@ -2517,6 +2559,7 @@ return (
                                 <SelectItem value="Modified">Modified</SelectItem>
                                 <SelectItem value="OutOfStock">OutofStock</SelectItem>
                                 <SelectItem value="SaleOrder">SaleOrder</SelectItem>
+                                <SelectItem value="Dispatched">Dispatched</SelectItem>
                             </SelectContent>
                         </Select>
                         <Select value={basketTypeFilter} onValueChange={handleBasketTypeChange}>
@@ -2955,7 +2998,7 @@ return (
                                                     const hasReviewableItems = groupRows.some((row) => ['Submitted', 'InReview'].includes(row?.status));
                                                     const saleOrderEligible = groupRows.some(r => r?.status === 'Approved') && !groupRows.some(r => ['Submitted', 'InReview'].includes(r?.status));
                                                     const isMarking = saleOrderCartId === group.cartId;
-                                                    const isAnySaleOrderActionPending = Boolean(saleOrderCartId || saleOrderOrderId || saleOrderRejectingId);
+                                                    const isAnySaleOrderActionPending = Boolean(saleOrderCartId || saleOrderOrderId || saleOrderRejectingId || dispatchingOrderId);
                                                     const isDownloadingCart = downloadingCartId === group.cartId;
                                                     const isDownloadingSod = downloadingSodCartId === group.cartId;
                                                     const downloadButton = (
@@ -3017,6 +3060,11 @@ return (
                                                             {saleOrderRejectingId === group.first.id ? <SpinnerGap className="h-4 w-4 animate-spin" /> : 'Reject SO'}
                                                         </Button>
                                                     ) : null;
+                                                    const dispatchButton = canRejectSaleOrders && !hasMultipleRows && group.first?.status === 'SaleOrder' ? (
+                                                        <Button size="sm" variant="outline" disabled={Boolean(dispatchingOrderId || isAnySaleOrderActionPending)} onClick={(event) => handleDispatchOrder(group.first, event)}>
+                                                            {dispatchingOrderId === group.first.id ? <SpinnerGap className="h-4 w-4 animate-spin" /> : 'Dispatch order'}
+                                                        </Button>
+                                                    ) : null;
                                                     const sodButton = (
                                                         <Button
                                                             size="sm"
@@ -3051,12 +3099,12 @@ return (
                                                                     <Button size="sm" variant="secondary" className="bg-blue-600 shadow-md text-white hover:bg-blue-700" onClick={() => handleUpdateStatus(group.first)}><CheckIcon className="mr-2 h-4 w-4" />Review</Button>
                                                                 </div>
                                                             )}
-                                                            {!['Submitted', 'InReview'].includes(group.first.status) && (
+                                                            {!['Submitted', 'InReview', 'Dispatched'].includes(group.first.status) && (
                                                                 <div className='flex flex-row items-center gap-2'>
                                                                     <Button size="sm" variant="outline" className="text-gray-600 border-gray-600" onClick={() => handleUpdateStatus(group.first)}><Pencil className="mr-2 h-4 w-4" />Edit</Button>
                                                                 </div>
                                                             )}
-                                                            <Button
+                                                            {group.first.status !== 'Dispatched' && <Button
                                                                 size="icon"
                                                                 variant="ghost"
                                                                 className="h-8 w-8 text-slate-500 hover:text-slate-900"
@@ -3065,9 +3113,10 @@ return (
                                                                 onClick={(event) => openOrderNotesDialog(group.first, event)}
                                                             >
                                                                 <MessageSquare className="h-4 w-4" />
-                                                            </Button>
+                                                            </Button>}
                                                             {saleOrderButton}
                                                             {saleOrderRejectButton}
+                                                            {dispatchButton}
                                                             {sodButton}
                                                         </div>
                                                     );
@@ -3114,8 +3163,8 @@ return (
                                                     </span>
                                                 </TableCell>
                                                 <TableCell>
-                                                    <span className={`px-2 py-1 rounded-full text-xs ${res.status === 'Approved' ? 'bg-green-100 text-green-700' : res.status === 'Rejected' ? 'bg-red-100 text-red-700' : res.status === 'SaleOrder' ? 'bg-emerald-100 text-emerald-700' : res.status === 'InReview' ? 'bg-sky-100 text-sky-700' : res.status === 'Modified' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-700'}`}>
-                                                        {res.status === 'SaleOrder' ? 'Sale Order' : res.status === 'InReview' ? 'In Review' : res.status} {(res.status === 'Approved' || res.status == 'Rejected') ? '- '+dayjs(res.approvedOn).format('DD/MM/YYYY') : (res.status === 'Modified' || res.status === 'SaleOrder') ? '- '+dayjs(res.modifiedOn).format('DD/MM/YYYY') : ''}
+                                                    <span className={`px-2 py-1 rounded-full text-xs ${getOrderStatusClass(res.status)}`}>
+                                                        {getOrderStatusLabel(res.status)} {(res.status === 'Approved' || res.status == 'Rejected') ? '- '+dayjs(res.approvedOn).format('DD/MM/YYYY') : (res.status === 'Modified' || res.status === 'SaleOrder' || res.status === 'Dispatched') ? '- '+dayjs(res.modifiedOn).format('DD/MM/YYYY') : ''}
                                                     </span>
                                                 </TableCell>
                                                 <TableCell>
@@ -3141,12 +3190,12 @@ return (
                                                                 <Button size="sm" variant="outline" className="bg-blue-600 shadow-md text-white hover:bg-blue-700 hover:text-white" onClick={() => handleUpdateStatus(res)}><CheckIcon className="mr-2 h-4 w-4" />Review</Button>
                                                             </div>
                                                         )}
-                                                        {!['Submitted', 'InReview'].includes(res.status) && (
+                                                        {!['Submitted', 'InReview', 'Dispatched'].includes(res.status) && (
                                                             <div className='flex flex-row items-center gap-2'>
                                                                 <Button size="sm" variant="outline" className="text-gray-600 border-gray-600" onClick={() => handleUpdateStatus(res)}><Pencil className="mr-2 h-4 w-4" />Edit</Button>
                                                             </div>
                                                         )}
-                                                        <Button
+                                                        {res.status !== 'Dispatched' && <Button
                                                             size="icon"
                                                             variant="ghost"
                                                             className="h-8 w-8 text-slate-500 hover:text-slate-900"
@@ -3155,7 +3204,7 @@ return (
                                                             onClick={(event) => openOrderNotesDialog(res, event)}
                                                         >
                                                             <MessageSquare className="h-4 w-4" />
-                                                        </Button>
+                                                        </Button>}
                                                         {res.status === 'Approved' ? (
                                                             <Button
                                                                 size="sm"
@@ -3178,6 +3227,11 @@ return (
                                                                 onClick={(event) => openSaleOrderRejectDialog(res, event)}
                                                             >
                                                                 {saleOrderRejectingId === res.id ? <SpinnerGap className="h-4 w-4 animate-spin" /> : 'Reject SO'}
+                                                            </Button>
+                                                        ) : null}
+                                                        {canRejectSaleOrders && res.status === 'SaleOrder' ? (
+                                                            <Button size="sm" variant="outline" disabled={Boolean(dispatchingOrderId || saleOrderCartId || saleOrderOrderId || saleOrderRejectingId)} onClick={(event) => handleDispatchOrder(res, event)}>
+                                                                {dispatchingOrderId === res.id ? <SpinnerGap className="h-4 w-4 animate-spin" /> : 'Dispatch order'}
                                                             </Button>
                                                         ) : null}
                                                     </div>

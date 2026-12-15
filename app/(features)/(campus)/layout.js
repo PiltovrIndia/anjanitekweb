@@ -3,12 +3,27 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import Biscuits from 'universal-cookie'
+import Image from 'next/image'
 
 import { AppSidebar } from '@/app/components/app-sidebar'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/app/components/ui/sidebar'
+import { SidebarInset, SidebarProvider, useSidebar } from '@/app/components/ui/sidebar'
+import { Button } from '@/app/components/ui/button'
 import { Toaster } from '@/app/components/ui/toaster'
 
 const biscuits = new Biscuits()
+
+function NavigationToggle() {
+  const { toggleSidebar, isMobile, openMobile, open } = useSidebar()
+  const expanded = isMobile ? openMobile : open
+
+  return (
+    <Button variant="ghost" size="icon" className="size-9" onClick={toggleSidebar}
+      aria-label={expanded ? 'Close navigation' : 'Open navigation'} aria-expanded={expanded}
+      title={expanded ? 'Close navigation' : 'Open navigation'}>
+      <Image src="/anjani_logo.webp" alt="" width={32} height={32} className="size-8 object-contain" />
+    </Button>
+  )
+}
 
 export default function CampusLayout({ children }) {
   const router = useRouter()
@@ -40,13 +55,13 @@ export default function CampusLayout({ children }) {
   }
 
   return (
-    <SidebarProvider defaultOpen>
+    <SidebarProvider defaultOpen={false}>
       {showSidebar ? <AppSidebar userData={userData} /> : null}
       <SidebarInset>
         <div className='campus-page-shell'>
           {showSidebar ? (
             <div className='campus-sidebar-toggle'>
-              <SidebarTrigger />
+              <NavigationToggle />
             </div>
           ) : null}
           <div className='campus-page-content contents'>{children}</div>

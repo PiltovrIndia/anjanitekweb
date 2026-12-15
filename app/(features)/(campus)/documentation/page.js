@@ -43,7 +43,7 @@ const guides = [
     icon: LayoutDashboard,
     summary: 'Start the day with payment exposure, dealer activity, and regional performance in one view.',
     purpose: 'Use the dashboard to identify which dealers need attention, then move into their records to act on the issue.',
-    actions: ['Filter the picture by state and date range.', 'Review dealers with pending payments and open the related detail view.', 'Upload invoice or payment data when operational updates are due.', 'Send a broadcast message when a group needs the same follow-up.'],
+    actions: ['Select the logo in the page header to open navigation; select the logo in the sidebar to close it.', 'Filter the picture by state and date range.', 'Review dealers with pending payments and open the related detail view.', 'Upload invoice or payment data when operational updates are due.', 'Send a broadcast message when a group needs the same follow-up.'],
     rules: ['Payment cards reflect the uploaded invoice and payment data.', 'Use the date and state controls before comparing regional performance.'],
     tags: ['payments', 'regions', 'follow-up'],
   },
@@ -204,6 +204,11 @@ const guides = [
     tags: ['planning', 'sales history', 'production'],
   },
 ]
+
+guides.find((guide) => guide.id === 'orders').rules.push(
+  'In Orders Excel downloads, requested quantity is split between batch and production rows. A blank-batch balance row preserves stored order totals when quantities do not reconcile.',
+  'GlobalAdmin and SuperAdmin users can dispatch individual Sale Order items. Dispatched items are read-only, retain their stock allocations and remain in basket SOD downloads; the action history records who dispatched them and when.'
+)
 
 const sections = [
   { value: 'all', label: 'All guides' },
