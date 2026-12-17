@@ -2888,7 +2888,9 @@ export async function GET(request,{params}) {
                 const sortBy = params.ids[6] || "createdOn";
                 const options = new URL(request.url).searchParams;
                 const summaryOnly = options.get('summary') === '1';
+                const summaryGroup = options.get('summaryGroup') || 'user';
                 const orderedById = (options.get('orderedById') || '').trim().slice(0, 100);
+                const dealerId = (options.get('dealerId') || '').trim().slice(0, 100);
                 const fromDate = (options.get('fromDate') || '').trim();
                 const toDate = (options.get('toDate') || '').trim();
 
@@ -2966,7 +2968,7 @@ export async function GET(request,{params}) {
                 
 
                 try {
-                    if ((summaryOnly || orderedById || fromDate || toDate) &&
+                    if ((summaryOnly || orderedById || dealerId || fromDate || toDate) &&
                         !['All', 'Submitted', 'InReview', 'Approved', 'Modified', 'Cancelled', 'Rejected', 'OutOfStock', 'SaleOrder', 'Dispatched'].includes(status)) {
                         connection.release();
                         return Response.json({status: 400, message: 'Invalid order status'}, {status: 400});
@@ -2974,6 +2976,10 @@ export async function GET(request,{params}) {
                     if ((fromDate || toDate) && (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || fromDate > toDate)) {
                         connection.release();
                         return Response.json({status: 400, message: 'A valid date range is required'}, {status: 400});
+                    }
+                    if ((summaryOnly && !['user', 'dealer'].includes(summaryGroup)) || (orderedById && dealerId)) {
+                        connection.release();
+                        return Response.json({status: 400, message: 'Invalid order filter'}, {status: 400});
                     }
                     // Preserve the U0 role scope; additional filters can only narrow it.
                     const globalRole = ['globaladmin', 'GlobalAdmin', 'superadmin', 'SuperAdmin'].includes(role);
@@ -2983,13 +2989,18 @@ export async function GET(request,{params}) {
                         extraConditions += ' AND o.userId = ?';
                         scopedParams.push(orderedById);
                     }
+                    if (dealerId) {
+                        extraConditions += ' AND o.dealerId = ?';
+                        scopedParams.push(dealerId);
+                    }
                     if (fromDate && toDate) {
                         extraConditions += ' AND ((DATE(o.createdOn) BETWEEN ? AND ?) OR (DATE(o.modifiedOn) BETWEEN ? AND ?))';
                         scopedParams.push(fromDate, toDate, fromDate, toDate);
                     }
                     if (summaryOnly) {
+                        const groupColumn = summaryGroup === 'dealer' ? 'o.dealerId' : 'o.userId';
                         const [summaries] = await connection.query(`
-                            SELECT o.userId AS executiveId,
+                            SELECT ${groupColumn} AS executiveId,
                                 COUNT(DISTINCT o.cartId) AS cartCount,
                                 COALESCE(SUM(o.requestedQty), 0) AS totalRequestedQty,
                                 COALESCE(SUM(o.approvedQty), 0) AS totalApprovedQty,
@@ -2997,9 +3008,9 @@ export async function GET(request,{params}) {
                             FROM orders o
                             ${joinCond}
                             WHERE ${statusCond} o.isDeleted = 0 ${extraConditions}
-                            GROUP BY o.userId`, scopedParams);
+                            GROUP BY ${groupColumn}`, scopedParams);
                         connection.release();
-                        return Response.json({status: 200, summaryVersion: 1, data: summaries.map(row => ({
+                        return Response.json({status: 200, summaryVersion: 1, summaryGroup, data: summaries.map(row => ({
                             executiveId: row.executiveId,
                             cartCount: Number(row.cartCount || 0),
                             totalRequestedQty: Number(row.totalRequestedQty || 0),
@@ -3067,12 +3078,12 @@ export async function GET(request,{params}) {
 
                             const groupedOrders = groupOrdersByCart(rows);
 
-                            if (orderedById) {
+                            if (orderedById || dealerId) {
                                 connection.release();
                                 return Response.json({
                                     status: rows.length ? 200 : 201,
                                     data: groupedOrders,
-                                    filtersApplied: { orderedById, fromDate, toDate },
+                                    filtersApplied: { orderedById, dealerId, fromDate, toDate },
                                     message: rows.length ? 'Orders found' : 'No data found',
                                 });
                             }
