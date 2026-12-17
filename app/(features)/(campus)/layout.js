@@ -34,7 +34,7 @@ export default function CampusLayout({ children }) {
     const cookieValue = biscuits.get('sc_user_detail')
 
     if (!cookieValue) {
-      router.replace('/')
+      router.replace('/?session=expired')
       return
     }
 
@@ -44,9 +44,28 @@ export default function CampusLayout({ children }) {
       setIsReady(true)
     } catch {
       biscuits.remove('sc_user_detail', { path: '/' })
-      router.replace('/')
+      router.replace('/?session=expired')
     }
   }, [router])
+
+  useEffect(() => {
+    if (!isReady) return
+
+    const checkSession = () => {
+      if (!biscuits.get('sc_user_detail')) {
+        setIsReady(false)
+        setUserData(null)
+        router.replace('/?session=expired')
+      }
+    }
+
+    window.addEventListener('focus', checkSession)
+    document.addEventListener('visibilitychange', checkSession)
+    return () => {
+      window.removeEventListener('focus', checkSession)
+      document.removeEventListener('visibilitychange', checkSession)
+    }
+  }, [isReady, router])
 
   const showSidebar = userData?.role && userData.role !== 'Student'
 

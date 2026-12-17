@@ -91,7 +91,7 @@ const guides = [
     icon: Newspaper,
     summary: 'Browse, discover, and react to workspace-wide announcements with rich attachments.',
     purpose: 'Feed is the shared communication channel for updates such as visits, launches, and business announcements.',
-    actions: ['Search post text and authors, then narrow results by author, date range, or attachment presence.', 'Add up to five images, MP4 videos, PDFs, or Office files to a post. Images and video play in Feed, PDFs have an in-app preview, and Office files open as downloads.', 'Scroll to load older announcements without leaving the page.', 'Like or remove your Like from a post; hover the Like control to see recent people who reacted.', 'GlobalAdmin and SuperAdmin users can publish updates. Post authors can edit or delete their own historical updates, while those administrators can manage any post.'],
+    actions: ['Search post text and authors, then narrow results by author, date range, or attachment presence.', 'Add up to five images, MP4 videos, PDFs, or Office files to a post. Open an image to view it at full size and browse the other images in that post; PDFs have an in-app preview and Office files open as downloads.', 'Scroll to load older announcements without leaving the page.', 'Like or remove your Like from a post; hover the Like control to see recent people who reacted.', 'GlobalAdmin and SuperAdmin users can publish updates. Post authors can edit or delete their own historical updates, while those administrators can manage any post.'],
     rules: ['Each attachment must be a supported file type and no larger than 25 MB.', 'Wait for every attachment upload to finish before publishing a post.', 'Deleting a post permanently removes the post, its attachments, and its Likes.', 'Use Feed for shared visibility; use Messages for a single dealer conversation.'],
     tags: ['communication', 'announcement', 'attachments', 'video', 'documents', 'search', 'likes'],
   },
@@ -207,7 +207,7 @@ const guides = [
 
 guides.find((guide) => guide.id === 'orders').rules.push(
   'In Orders Excel downloads, requested quantity is split between batch and production rows. A blank-batch balance row preserves stored order totals when quantities do not reconcile.',
-  'GlobalAdmin and SuperAdmin users can dispatch individual Sale Order items. Dispatched items are read-only, retain their stock allocations and remain in basket SOD downloads; the action history records who dispatched them and when.'
+  'GlobalAdmin and SuperAdmin users can dispatch individual Sale Order items. Dispatched items are read-only, retain their stock allocations and are excluded from basket SOD downloads; the action history records who dispatched them and when.'
 )
 
 const sections = [

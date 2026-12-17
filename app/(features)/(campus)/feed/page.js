@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import Biscuits from 'universal-cookie'
-import { ArrowDown, ArrowUp, CalendarDays, Check, File, FileSpreadsheet, FileText, FileType2, Film, ImageIcon, Loader2, Megaphone, MoreHorizontal, Pencil, Plus, Presentation, Search, ThumbsUp, Trash2, Upload, UserRound, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, File, FileSpreadsheet, FileText, FileType2, Film, ImageIcon, Loader2, Megaphone, MoreHorizontal, Pencil, Plus, Presentation, Search, ThumbsUp, Trash2, Upload, UserRound, X } from 'lucide-react'
 import { deleteObject, getStorage, ref, uploadBytesResumable } from 'firebase/storage'
 import firebase from '@/app/firebase'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/app/components/ui/alert-dialog'
@@ -80,8 +80,9 @@ const requestJson = async (url, method, body) => parseResponse(await fetch(url, 
 
 function AttachmentImage({ attachment, className = '' }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return <div className={`flex items-center justify-center bg-muted text-muted-foreground ${className}`}><ImageIcon className="h-6 w-6" /></div>
-  return <img src={getAttachmentUrl(attachment)} alt={attachment.fileName || 'Feed attachment'} className={className} onError={() => setFailed(true)} />
+  useEffect(() => setFailed(false), [attachment.storagePath])
+  if (failed) return <div className={`flex flex-col items-center justify-center gap-2 bg-muted p-4 text-sm text-muted-foreground ${className}`}><ImageIcon className="h-6 w-6" /><span>Image unavailable</span></div>
+  return <img src={getAttachmentUrl(attachment)} alt={attachment.fileName || 'Feed attachment'} className={className} loading="lazy" onError={() => setFailed(true)} />
 }
 
 function DocumentAttachment({ attachment }) {
@@ -93,11 +94,54 @@ function DocumentAttachment({ attachment }) {
 }
 
 function AttachmentGallery({ attachments }) {
+  const [activeImage, setActiveImage] = useState(null)
   const images = attachments.filter((attachment) => attachment.kind === 'image')
   const videos = attachments.filter((attachment) => attachment.kind === 'video')
   const documents = attachments.filter((attachment) => attachment.kind === 'document')
+  useEffect(() => {
+    if (activeImage === null) return
+    const handleKeyDown = (event) => {
+      if (event.key === 'ArrowLeft') setActiveImage((index) => Math.max(0, index - 1))
+      if (event.key === 'ArrowRight') setActiveImage((index) => Math.min(images.length - 1, index + 1))
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeImage, images.length])
   if (attachments.length === 0) return null
-  return <div className="mt-5 space-y-3">{images.length > 0 ? <div className={`grid gap-2 ${images.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>{images.map((attachment) => <Dialog key={attachment.id}><DialogTrigger asChild><Button variant="ghost" className="group relative h-48 w-full overflow-hidden rounded-md border p-0 sm:h-64" aria-label={`View ${attachment.fileName}`}><AttachmentImage attachment={attachment} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" /><span className="absolute inset-0 flex items-end justify-end bg-black/20 p-3 opacity-0 transition-opacity group-hover:opacity-100"><ImageIcon className="h-5 w-5 text-white" /></span></Button></DialogTrigger><DialogContent className="max-h-[92vh] max-w-5xl overflow-hidden p-0"><DialogHeader className="sr-only"><DialogTitle>{attachment.fileName}</DialogTitle></DialogHeader><AttachmentImage attachment={attachment} className="max-h-[92vh] w-full object-contain" /></DialogContent></Dialog>)}</div> : null}{videos.map((attachment) => <div key={attachment.id} className="overflow-hidden rounded-md border bg-black"><video controls preload="metadata" className="max-h-[520px] w-full" src={getAttachmentUrl(attachment)}><track kind="captions" /></video></div>)}{documents.length > 0 ? <div className="grid gap-2 sm:grid-cols-2">{documents.map((attachment) => <DocumentAttachment key={attachment.id} attachment={attachment} />)}</div> : null}</div>
+  return (
+    <div className="mt-5 space-y-3">
+      {images.length > 0 ? (
+        <>
+          <div className={`overflow-hidden rounded-md border bg-slate-100 ${images.length === 1 ? '' : 'grid grid-cols-2 gap-1'}`}>
+            {images.map((attachment, index) => (
+              <button key={attachment.id || attachment.storagePath} type="button" onClick={() => setActiveImage(index)}
+                className={`group relative block w-full overflow-hidden focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${images.length === 1 ? '' : 'aspect-[4/3]'}`}
+                aria-label={`View image ${index + 1} of ${images.length}: ${attachment.fileName || 'Feed image'}`}>
+                <AttachmentImage attachment={attachment} className={images.length === 1 ? 'mx-auto max-h-[560px] w-full object-contain' : 'h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'} />
+              </button>
+            ))}
+          </div>
+          <Dialog open={activeImage !== null} onOpenChange={(open) => { if (!open) setActiveImage(null) }}>
+            <DialogContent className="flex h-[90dvh] max-w-6xl flex-col gap-0 overflow-hidden bg-slate-950 p-0 text-white sm:rounded-md [&>button]:text-white">
+              <DialogHeader className="shrink-0 px-5 py-4 pr-12 text-left">
+                <DialogTitle className="truncate text-sm">{images[activeImage]?.fileName || 'Feed image'}</DialogTitle>
+                <DialogDescription className="text-slate-300">{activeImage !== null ? `${activeImage + 1} of ${images.length}` : ''}</DialogDescription>
+              </DialogHeader>
+              {activeImage !== null && images[activeImage] ? <div className="relative flex min-h-0 flex-1 items-center justify-center px-12 pb-4">
+                <AttachmentImage key={images[activeImage].storagePath} attachment={images[activeImage]} className="max-h-full max-w-full object-contain" />
+                {images.length > 1 ? <>
+                  <Button variant="secondary" size="icon" className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full" disabled={activeImage === 0} onClick={() => setActiveImage(activeImage - 1)} aria-label="Previous image" title="Previous image"><ChevronLeft className="h-5 w-5" /></Button>
+                  <Button variant="secondary" size="icon" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full" disabled={activeImage === images.length - 1} onClick={() => setActiveImage(activeImage + 1)} aria-label="Next image" title="Next image"><ChevronRight className="h-5 w-5" /></Button>
+                </> : null}
+              </div> : null}
+            </DialogContent>
+          </Dialog>
+        </>
+      ) : null}
+      {videos.map((attachment) => <div key={attachment.id} className="overflow-hidden rounded-md border bg-black"><video controls preload="metadata" className="max-h-[520px] w-full" src={getAttachmentUrl(attachment)}><track kind="captions" /></video></div>)}
+      {documents.length > 0 ? <div className="grid gap-2 sm:grid-cols-2">{documents.map((attachment) => <DocumentAttachment key={attachment.id} attachment={attachment} />)}</div> : null}
+    </div>
+  )
 }
 
 function FeedPostCard({ post, currentUser, liking, onLike, onEdit, onDelete }) {

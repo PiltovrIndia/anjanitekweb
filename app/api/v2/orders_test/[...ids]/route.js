@@ -2886,6 +2886,11 @@ export async function GET(request,{params}) {
                 const role = params.ids[4];        // GlobalAdmin
                 const userId = params.ids[5];      // Test002
                 const sortBy = params.ids[6] || "createdOn";
+                const options = new URL(request.url).searchParams;
+                const summaryOnly = options.get('summary') === '1';
+                const orderedById = (options.get('orderedById') || '').trim().slice(0, 100);
+                const fromDate = (options.get('fromDate') || '').trim();
+                const toDate = (options.get('toDate') || '').trim();
 
                 var statusCond = '';
                 var waitListStatusCond = '';
@@ -2950,11 +2955,58 @@ export async function GET(request,{params}) {
                                 statusCond += `) AND `
                             }
                         }
+                        else {
+                            statusCond += `) AND `
+                        }
+                    }
+                    else {
+                        statusCond += `) AND `
                     }
                 }
                 
 
                 try {
+                    if ((summaryOnly || orderedById || fromDate || toDate) &&
+                        !['All', 'Submitted', 'InReview', 'Approved', 'Modified', 'Cancelled', 'Rejected', 'OutOfStock', 'SaleOrder', 'Dispatched'].includes(status)) {
+                        connection.release();
+                        return Response.json({status: 400, message: 'Invalid order status'}, {status: 400});
+                    }
+                    if ((fromDate || toDate) && (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || fromDate > toDate)) {
+                        connection.release();
+                        return Response.json({status: 400, message: 'A valid date range is required'}, {status: 400});
+                    }
+                    // Preserve the U0 role scope; additional filters can only narrow it.
+                    const globalRole = ['globaladmin', 'GlobalAdmin', 'superadmin', 'SuperAdmin'].includes(role);
+                    const scopedParams = globalRole ? [] : [`%${userId}%`, `%${userId}%`];
+                    let extraConditions = '';
+                    if (orderedById) {
+                        extraConditions += ' AND o.userId = ?';
+                        scopedParams.push(orderedById);
+                    }
+                    if (fromDate && toDate) {
+                        extraConditions += ' AND ((DATE(o.createdOn) BETWEEN ? AND ?) OR (DATE(o.modifiedOn) BETWEEN ? AND ?))';
+                        scopedParams.push(fromDate, toDate, fromDate, toDate);
+                    }
+                    if (summaryOnly) {
+                        const [summaries] = await connection.query(`
+                            SELECT o.userId AS executiveId,
+                                COUNT(DISTINCT o.cartId) AS cartCount,
+                                COALESCE(SUM(o.requestedQty), 0) AS totalRequestedQty,
+                                COALESCE(SUM(o.approvedQty), 0) AS totalApprovedQty,
+                                COALESCE(SUM(o.productionQty), 0) AS totalProductionQty
+                            FROM orders o
+                            ${joinCond}
+                            WHERE ${statusCond} o.isDeleted = 0 ${extraConditions}
+                            GROUP BY o.userId`, scopedParams);
+                        connection.release();
+                        return Response.json({status: 200, summaryVersion: 1, data: summaries.map(row => ({
+                            executiveId: row.executiveId,
+                            cartCount: Number(row.cartCount || 0),
+                            totalRequestedQty: Number(row.totalRequestedQty || 0),
+                            totalApprovedQty: Number(row.totalApprovedQty || 0),
+                            totalProductionQty: Number(row.totalProductionQty || 0),
+                        }))});
+                    }
                     var queryCount = 'SELECT count(*) as count from orders r LEFT JOIN products p ON r.design = p.design LEFT JOIN user u ON r.userId = u.id WHERE (u.relatedTo LIKE "%'+userId+'%" OR u.id LIKE "%'+userId+'%") AND r.isDeleted = 0';
                     const query = `
                             SELECT
@@ -3003,6 +3055,7 @@ export async function GET(request,{params}) {
                             WHERE 
                             ${statusCond}
                                 o.isDeleted = 0
+                                ${extraConditions}
                             ORDER BY o.`+sortBy+` DESC, o.cartId DESC, o.serialId ASC 
                             LIMIT 20 OFFSET `+offset+`
                             `;
@@ -3010,9 +3063,19 @@ export async function GET(request,{params}) {
                             
 
 
-                            const [rows] = await pool.query(query, [`%${userId}%`, `%${userId}%`]);
+                            const [rows] = await pool.query(query, scopedParams);
 
                             const groupedOrders = groupOrdersByCart(rows);
+
+                            if (orderedById) {
+                                connection.release();
+                                return Response.json({
+                                    status: rows.length ? 200 : 201,
+                                    data: groupedOrders,
+                                    filtersApplied: { orderedById, fromDate, toDate },
+                                    message: rows.length ? 'Orders found' : 'No data found',
+                                });
+                            }
 
                             // return Response.json({
                             //     status: 200, 
@@ -3046,6 +3109,7 @@ export async function GET(request,{params}) {
                     }
                 
                 } catch (error) { // error updating
+                    connection.release();
                     return Response.json({status: 404, message:'No Order found!'+error}, {status: 200})
                 }
             }

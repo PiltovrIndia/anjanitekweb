@@ -1147,7 +1147,7 @@ export default function OrdersV2() {
 
     function buildCartSodRows(cartRows = []) {
         return cartRows.flatMap((order) => {
-            if (['Rejected', 'Cancelled', 'OutOfStock', 'Deleted'].includes(order.status)) return [];
+            if (['Rejected', 'Cancelled', 'OutOfStock', 'Deleted', 'Dispatched'].includes(order.status)) return [];
 
             const approvedQty = Number(order.approvedQty || 0);
             if (approvedQty <= 0) return [];
@@ -1188,7 +1188,7 @@ export default function OrdersV2() {
         const exportRows = buildCartSodRows(cartRows);
 
         if (exportRows.length === 0) {
-            toast({ description: 'No approved quantities are available for this basket SOD download.' });
+            toast({ description: 'No eligible approved quantities are available for this basket SOD download.' });
             return;
         }
 

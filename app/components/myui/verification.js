@@ -1,7 +1,6 @@
 'use client'
 
 import Registration from '../../(features)/(campus)/registration/form/page'
-import Dashboard from '../../(features)/(campus)/dashboard2/page'
 import { Inter } from 'next/font/google'
 import Image from 'next/image'
 import { SpinnerGap } from 'phosphor-react'
@@ -48,6 +47,7 @@ export default function Vertification() {
         
     // session variable to track login
     const [session, setSession] = useState(false);
+    const [sessionMessage, setSessionMessage] = useState('');
 
     const [username, setUsername] = useState('');
     const [phone, setPhone] = useState('');
@@ -71,6 +71,9 @@ export default function Vertification() {
         const cookieValue = biscuits.get('sc_user_detail')
 
         if(!cookieValue){
+            if (new URLSearchParams(window.location.search).get('session') === 'expired') {
+                setSessionMessage('Your session has ended. Please sign in again.')
+            }
             setSession(false)
             return
         }
@@ -79,7 +82,7 @@ export default function Vertification() {
             const obj = JSON.parse(decodeURIComponent(cookieValue))
             const role = obj.role?.toLocaleLowerCase()
 
-            if(['globaladmin', 'superadmin', 'admin', 'outingadmin', 'outingissuer'].includes(role))
+            if(['globaladmin', 'superadmin', 'salesmanager', 'salesexecutive', 'admin', 'outingadmin', 'outingissuer'].includes(role))
             {
                 setSession(true)
                 router.replace('/dashboard')
@@ -90,10 +93,12 @@ export default function Vertification() {
             }
             else {
                 biscuits.remove('sc_user_detail', { path: '/' })
+                setSessionMessage('Your session could not be restored. Please sign in again.')
                 setSession(false)
             }
         } catch {
             biscuits.remove('sc_user_detail', { path: '/' })
+            setSessionMessage('Your session could not be restored. Please sign in again.')
             setSession(false)
         }
     },[router]);
@@ -362,8 +367,11 @@ function verifyOTP(){
     <div>
         
         {(session) ? 
-        //   <Registration />
-          <Dashboard />
+          <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center" role="status">
+            <SpinnerGap className="h-6 w-6 animate-spin" />
+            <p>Opening your workspace...</p>
+            <Button variant="outline" onClick={() => { biscuits.remove('sc_user_detail', { path: '/' }); setSession(false); setSessionMessage('Please sign in again.'); }}>Sign in again</Button>
+          </div>
           :
 
         <div className='flex flex-col h-screen w-screen items-center gap-4 bg-gradient-to-r from-emerald-600 via-emerald-100 to-emerald-600 relative pb-4' style={{ backgroundImage: "url('/anjani_bg.png')", backgroundSize: 'cover', backgroundPosition: 'center' }}>
@@ -375,6 +383,8 @@ function verifyOTP(){
     </div> */}
             {/* <div className={styles.section_one}> */}
             <div className='flex flex-col items-center gap-4'>
+
+              {sessionMessage ? <p role="status" className="rounded-md bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">{sessionMessage}</p> : null}
 
               <Image src="/anjani_logo.webp" alt="Anjani Tek" width={100} height={100} />
               <Image src="/anjani_title1.webp" alt="Anjani Tek" width={400} height={40} priority style={{height:'auto'}}/>
