@@ -3067,7 +3067,7 @@ export async function GET(request,{params}) {
                             ${statusCond}
                                 o.isDeleted = 0
                                 ${extraConditions}
-                            ORDER BY o.`+sortBy+` DESC, o.cartId DESC, o.serialId ASC 
+                            ORDER BY o.`+sortBy+` DESC, o.cartId DESC, o.serialId ASC, o.id ASC
                             LIMIT 20 OFFSET `+offset+`
                             `;
                             // console.log(query);
