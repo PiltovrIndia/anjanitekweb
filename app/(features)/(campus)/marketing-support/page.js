@@ -43,7 +43,7 @@ export default function SupportPage() {
   useEffect(() => {
     try {
       const parsed = JSON.parse(decodeURIComponent(new Biscuits().get('sc_user_detail')))
-      if (String(parsed.role).toLowerCase() === 'marketing') setUser(parsed)
+      if (['marketing', 'superadmin'].includes(String(parsed.role).toLowerCase())) setUser(parsed)
     } catch { /* the campus layout redirects signed-out users */ }
     setChecked(true)
   }, [])
@@ -64,7 +64,7 @@ export default function SupportPage() {
   }, [refresh])
 
   if (!checked) return null
-  if (!user) return <main><div><h1 className="text-2xl font-semibold">Support</h1></div><p className="text-sm text-gray-600">Marketing access is required.</p></main>
+  if (!user) return <main><div><h1 className="text-2xl font-semibold">Support</h1></div><p className="text-sm text-gray-600">Marketing or SuperAdmin access is required.</p></main>
 
   const term = search.trim().toLowerCase()
   const waiting = (conversations || []).filter(item => item.needs_reply).length

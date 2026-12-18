@@ -44,9 +44,8 @@ function buildSidebarUser(userData = {}) {
 }
 
 function getNavigationSections(role) {
-  if (String(role || '').toLowerCase() === 'marketing') {
-    return [{ title: 'Support', items: [{ title: 'Dealer messages', href: '/marketing-support', icon: MessageSquare }] }]
-  }
+  const supportSection = { title: 'Support', items: [{ title: 'Dealer messages', href: '/marketing-support', icon: MessageSquare }] }
+  if (String(role || '').toLowerCase() === 'marketing') return [supportSection]
   const sections = []
 
   const overviewItems = []
@@ -92,6 +91,8 @@ function getNavigationSections(role) {
   if (operationsItems.length) {
     sections.push({ title: "Operations", items: operationsItems })
   }
+
+  if (role === "SuperAdmin") sections.push(supportSection)
 
   return sections
 }

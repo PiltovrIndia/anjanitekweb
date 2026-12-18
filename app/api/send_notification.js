@@ -1,8 +1,9 @@
 import pool from './db';
 import { fcmMessaging } from './fcm_client';
 
-// Recipients are user IDs, never FCM tokens.
-export async function send_notification(message, recipients) {
+// Recipients are user IDs, never FCM tokens. Existing callers pass a third argument ('Single'/'Multiple') that is not used.
+// data.type tells the app which screen to open when the notification is tapped.
+export async function send_notification(message, recipients, _mode, data) {
   const userIds = [...new Set((Array.isArray(recipients) ? recipients : [recipients])
     .filter((id) => typeof id === 'string' && id.trim() && id.trim() !== '-')
     .map((id) => id.trim()))];
@@ -22,6 +23,7 @@ export async function send_notification(message, recipients) {
       const response = await fcmMessaging().sendEachForMulticast({
         tokens: batch.map((device) => device.token),
         notification: { title: 'AnjaniTek', body: String(message).slice(0, 1000) },
+        ...(data ? { data } : {}),
         android: { notification: { channelId: 'anjanitek_updates' } },
         apns: { payload: { aps: { sound: 'default' } } },
       });

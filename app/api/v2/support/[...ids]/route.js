@@ -2,13 +2,13 @@ import pool from '../../../db'
 import { Keyverify } from '../../../secretverify'
 import { send_notification } from '../../../send_notification'
 
-// Dealer <-> Marketing support chat. Each dealer has one conversation, shared by the whole Marketing team.
+// Dealer <-> Marketing support chat. Each dealer has one conversation, shared by the whole Marketing team and SuperAdmins.
 //
-// GET  /api/v2/support/{pass}/conversations?userId=                          all conversations (Marketing)
+// GET  /api/v2/support/{pass}/conversations?userId=                          all conversations (Marketing, SuperAdmin)
 // GET  /api/v2/support/{pass}/messages?userId=&conversationId=&before=       latest 50 messages, or the 50 before an id
 // POST /api/v2/support/{pass}/messages  { userId, conversationId, message, clientMessageId }
 //
-// conversationId is only used for Marketing; a dealer always gets their own conversation.
+// conversationId is only used for Marketing and SuperAdmin; a dealer always gets their own conversation.
 // Times are stored in UTC and returned as ISO strings.
 
 export const dynamic = 'force-dynamic'
@@ -28,7 +28,7 @@ async function getActor(db, userId) {
     const [rows] = await db.execute('SELECT id, role FROM user WHERE id = ? AND isActive = 1', [userId])
     if (rows.length !== 1) return null
     const role = String(rows[0].role || '').toLowerCase()
-    if (role !== 'dealer' && role !== 'marketing') return null
+    if (!['dealer', 'marketing', 'superadmin'].includes(role)) return null
     return { id: String(rows[0].id), isDealer: role === 'dealer' }
 }
 
@@ -140,6 +140,6 @@ export async function POST(request, { params }) {
     }
 
     // send_notification handles its own failures, so a saved reply is never reported as failed.
-    if (notifyDealer) await send_notification(`Marketing: ${message.slice(0, 200)}`, notifyDealer)
+    if (notifyDealer) await send_notification(`Marketing: ${message.slice(0, 200)}`, notifyDealer, 'Single', { type: 'support' })
     return json({ id: messageId }, 201)
 }
