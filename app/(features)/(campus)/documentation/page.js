@@ -92,7 +92,7 @@ const guides = [
     summary: 'Read and reply to the messages dealers send to Marketing from the mobile app.',
     purpose: 'Support is the shared Marketing inbox. Each dealer has one ongoing conversation that every Marketing and SuperAdmin user can see and answer.',
     actions: ['Search for a dealer by name, ID, or mobile number.', 'Use Needs reply to list conversations where the dealer sent the last message.', 'Open a conversation to read its history and load earlier messages.', 'Write a reply and press Enter to send; use Shift + Enter for a new line.'],
-    rules: ['Support is available to users with the Marketing or SuperAdmin role.', 'A dealer starts the conversation from Contact Marketing on the app home screen.', 'The dealer receives an app notification for each reply.'],
+    rules: ['Support is available to users with the Marketing or SuperAdmin role.', 'The number beside a dealer counts unread messages. It clears for the whole team when anyone opens the conversation.', 'A dealer starts the conversation from Contact Marketing on the app home screen.', 'The dealer receives an app notification for each reply.'],
     tags: ['marketing', 'support', 'dealer', 'chat', 'communication'],
   },
   {
@@ -173,7 +173,7 @@ const guides = [
     title: 'Designs',
     href: '/designs',
     icon: Package2,
-    summary: 'Maintain the design catalog, premium batches, standard stock, and design-level reservation activity.',
+    summary: 'Maintain the design catalog, premium batches, standard stock, and design-level reservation activity. Filter by multiple tags within each category alongside search and size.',
     purpose: 'Designs is the stock and catalog source for orders, batch allocation, and product browsing.',
     actions: ['Search and filter the catalog by size, then open a design for its details.', 'Add new designs from the template after choosing ATL or VCL; sizes are matched to existing size tags.', 'Add or remove stock through the supplied upload flows.', 'View active premium batches and design-related orders.', 'Update catalog details, set design of the day, or remove an obsolete design from active listings.', 'Download the catalog, stock rows with available premium batches, or an SOD-formatted stock file.'],
     rules: ['Premium stock is held in batches; standard stock is tracked at the design level.', 'When stock is first uploaded for a legacy design that exists only in the prior catalogue, it is added to the active catalog before the stock is applied.', 'The stock-with-batches export has one std row per design and one prm row per available batch.', 'The SOD export adds T31ATL and J around ATL codes, then adds A for premium or B for standard stock. VCL codes retain their design value before the A or B suffix.', 'Removing a design from the active list preserves historical order context.'],

@@ -100,15 +100,16 @@ export default function SupportPage() {
                   <time className="shrink-0 text-xs text-gray-500">{listTime(item.last_message_at)}</time>
                 </div>
                 <div className="mt-1 flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm text-gray-500">{item.needs_reply ? '' : 'Marketing: '}{item.last_message}</span>
-                  {item.needs_reply && <span role="img" aria-label="Needs reply" title="Needs reply" className="size-2.5 shrink-0 rounded-full bg-emerald-600" />}
+                  <span className={`min-w-0 flex-1 truncate text-sm ${item.unread ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>{item.needs_reply ? '' : 'Marketing: '}{item.last_message}</span>
+                  {item.unread > 0 && <span aria-label={`${item.unread} unread`} className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-xs font-semibold text-white">{item.unread > 99 ? '99+' : item.unread}</span>}
+                  {item.needs_reply && !item.unread && <span role="img" aria-label="Needs reply" title="Needs reply" className="size-2.5 shrink-0 rounded-full border-2 border-emerald-600" />}
                 </div>
               </button>
             ))}
           </div>
         </aside>
         {selected
-          ? <Conversation key={selected.id} conversation={selected} user={user} onBack={() => setSelected(null)} onSent={refresh} />
+          ? <Conversation key={selected.id} conversation={selected} user={user} onBack={() => setSelected(null)} onChanged={refresh} />
           : <div className="hidden flex-col items-center justify-center gap-2 bg-gray-50 text-gray-500 md:flex"><MessageSquare size={24} /><span className="text-sm">Select a conversation</span></div>}
       </div>
     </main>
@@ -116,7 +117,7 @@ export default function SupportPage() {
 }
 
 // Keyed by conversation, so a draft or a late response can never reach another dealer's chat.
-function Conversation({ conversation, user, onBack, onSent }) {
+function Conversation({ conversation, user, onBack, onChanged }) {
   const [messages, setMessages] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -129,6 +130,7 @@ function Conversation({ conversation, user, onBack, onSent }) {
   const atBottom = useRef(true)
   const heightBeforeOlder = useRef(null)
   const firstLoad = useRef(true)
+  const lastRead = useRef(0)
 
   const refresh = useCallback(async () => {
     try {
@@ -137,8 +139,14 @@ function Conversation({ conversation, user, onBack, onSent }) {
       if (firstLoad.current) { firstLoad.current = false; setHasMore(result.hasMore) }
       setLoaded(true)
       setNotice('')
+      const latest = Number(result.data.at(-1)?.id || 0)
+      if (latest > lastRead.current) {
+        // The badge is not worth an error message; the next refresh tries again.
+        await api('read', user.id, { body: { conversationId: conversation.id, lastMessageId: latest } })
+          .then(() => { lastRead.current = latest; return onChanged() }).catch(() => {})
+      }
     } catch (err) { setNotice(err.message) }
-  }, [conversation.id, user.id])
+  }, [conversation.id, user.id, onChanged])
 
   useEffect(() => {
     refresh()
@@ -178,7 +186,7 @@ function Conversation({ conversation, user, onBack, onSent }) {
       pending.current = null
       setText('')
       atBottom.current = true
-      await Promise.all([refresh(), onSent()])
+      await Promise.all([refresh(), onChanged()])
     } catch (err) { setNotice(err.message) } finally { setBusy(false) }
   }
 

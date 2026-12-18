@@ -6,7 +6,11 @@ import { send_notification } from '../../../send_notification'
 //
 // GET  /api/v2/support/{pass}/conversations?userId=                          all conversations (Marketing, SuperAdmin)
 // GET  /api/v2/support/{pass}/messages?userId=&conversationId=&before=       latest 50 messages, or the 50 before an id
+// GET  /api/v2/support/{pass}/unread?userId=                                 number of unread replies (dealer)
 // POST /api/v2/support/{pass}/messages  { userId, conversationId, message, clientMessageId }
+// POST /api/v2/support/{pass}/read      { userId, conversationId, lastMessageId }
+//
+// Read positions are kept per side: one for the dealer, one shared by Marketing and SuperAdmin.
 //
 // conversationId is only used for Marketing and SuperAdmin; a dealer always gets their own conversation.
 // Times are stored in UTC and returned as ISO strings.
@@ -54,12 +58,23 @@ export async function GET(request, { params }) {
             const [rows] = await db.execute(
                 `SELECT c.id, c.dealer_id, COALESCE(u.name, c.dealer_id) AS dealer_name, u.mobile AS dealer_mobile,
                     m.message AS last_message, DATE_FORMAT(m.created_at, ${ISO}) AS last_message_at,
-                    (m.sender_id = c.dealer_id) AS needs_reply
+                    (m.sender_id = c.dealer_id) AS needs_reply,
+                    (SELECT COUNT(*) FROM support_messages x WHERE x.conversation_id = c.id
+                        AND x.id > c.marketing_read_id AND x.sender_id = c.dealer_id) AS unread
                  FROM support_conversations c
                  JOIN support_messages m ON m.id = (SELECT MAX(id) FROM support_messages WHERE conversation_id = c.id)
                  LEFT JOIN user u ON ${USER_JOIN} = c.dealer_id
                  ORDER BY m.id DESC`)
-            return json({ data: rows.map((row) => ({ ...row, needs_reply: Boolean(row.needs_reply) })) })
+            return json({ data: rows.map((row) => ({ ...row, needs_reply: Boolean(row.needs_reply), unread: Number(row.unread) })) })
+        }
+
+        if (params.ids[1] === 'unread') {
+            if (!actor.isDealer) return error('Not found', 404)
+            const [rows] = await db.execute(
+                `SELECT COUNT(*) AS unread FROM support_conversations c
+                 JOIN support_messages m ON m.conversation_id = c.id AND m.id > c.dealer_read_id AND m.sender_id <> c.dealer_id
+                 WHERE c.dealer_id = ?`, [actor.id])
+            return json({ unread: Number(rows[0].unread) })
         }
 
         if (params.ids[1] === 'messages') {
@@ -88,12 +103,37 @@ export async function GET(request, { params }) {
     }
 }
 
+async function markRead(body) {
+    if (!/^\d{1,19}$/.test(String(body?.lastMessageId ?? ''))) return error('Invalid request', 400)
+    let db
+    try {
+        db = await pool.getConnection()
+        const actor = await getActor(db, body.userId)
+        if (!actor) return error('You do not have access to support messages', 403)
+        const conversation = await findConversation(db, actor, body.conversationId)
+        if (!conversation) return error('Conversation not found', 404)
+        // Only moves forward, and only to a message that belongs to this conversation.
+        const column = actor.isDealer ? 'dealer_read_id' : 'marketing_read_id'
+        await db.execute(
+            `UPDATE support_conversations SET ${column} = ?, updated_at = updated_at
+             WHERE id = ? AND ${column} < ? AND EXISTS (SELECT 1 FROM support_messages WHERE id = ? AND conversation_id = ?)`,
+            [String(body.lastMessageId), conversation.id, String(body.lastMessageId), String(body.lastMessageId), conversation.id])
+        return json({ ok: true })
+    } catch (err) {
+        console.error('Support read update failed', err.code || err.name)
+        return error('Support is temporarily unavailable', 500)
+    } finally {
+        db?.release()
+    }
+}
+
 export async function POST(request, { params }) {
     if (!(await Keyverify(params.ids[0]))) return error('Unauthorized', 401)
-    if (params.ids[1] !== 'messages') return error('Not found', 404)
+    if (!['messages', 'read'].includes(params.ids[1])) return error('Not found', 404)
 
     let body
     try { body = await request.json() } catch { return error('Invalid request', 400) }
+    if (params.ids[1] === 'read') return markRead(body)
     const message = typeof body?.message === 'string' ? body.message.trim() : ''
     const clientMessageId = body?.clientMessageId
     if (!message || message.length > MAX_LENGTH || typeof clientMessageId !== 'string' || !UUID.test(clientMessageId)) {

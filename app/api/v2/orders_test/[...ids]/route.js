@@ -1767,10 +1767,12 @@ export async function GET(request,{params}) {
 
                     await connection.beginTransaction();
                     const [orderRows] = await connection.query(
-                        `SELECT id, cartId FROM orders WHERE id = ? AND isDeleted = 0 FOR UPDATE`,
+                        `SELECT id, cartId, userId FROM orders WHERE id = ? AND isDeleted = 0 FOR UPDATE`,
                         [orderId]
                     );
-                    const actor = await resolveOrderActionActor(connection, actorId);
+                    // Installed app versions do not send actorId. They only offer Delete to the
+                    // person who placed the order, so the action is recorded against them.
+                    const actor = await resolveOrderActionActor(connection, actorId || orderRows[0]?.userId);
                     if (!actor) {
                         await connection.rollback();
                         return Response.json({ status: 400, success: false, message: "A valid active user is required to take order actions" });
@@ -1817,6 +1819,8 @@ export async function GET(request,{params}) {
                     message: "Failed to delete order item",
                     error: error.message,
                     });
+                } finally {
+                    connection.release();
                 }
             }
             // Mark all order items of a cart as Sale Order

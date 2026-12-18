@@ -2,7 +2,7 @@
 
 import { Inter } from 'next/font/google'
 import { Check, Checks, PaperPlaneRight, Info, SpinnerGap, X, XCircle, Plus, CurrencyInr, Receipt, CirclesFour, CircleDashed, CheckCircle, CheckSquare, CalendarBlank, Calendar, FileXls, FilePdf, Tag, GridFour } from 'phosphor-react'
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useRef, useEffect, useMemo, useState } from 'react'
 const inter = Inter({ subsets: ['latin'] })
 import styles from '../../../../app/page.module.css'
 import Biscuits from 'universal-cookie'
@@ -16,7 +16,7 @@ import { OperationProgress } from '@/app/components/operation-progress'
 import Image from 'next/image'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover'
-import { ArrowDown, ArrowUp, ArrowUpDown, CheckIcon, HeartIcon, Loader2, Pencil, ScrollText, Search, Trash } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckIcon, HeartIcon, Loader2, Pencil, ScrollText, Search, SlidersHorizontal, Trash } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/app/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/app/components/ui/table'
 import { Skeleton } from '@/app/components/ui/skeleton'
@@ -194,10 +194,28 @@ export default function Products() {
     const [tagsList, setTags] = useState([]);
     const [allProducts, setAllProducts] = useState([]);
     const [searchedProducts, setSearchedProducts] = useState([]);
-    const [filteredProducts, setFilteredProducts] = useState([]);
     const [selectedSize, setSelectedSize] = useState('All');
+    const [selectedFilterTags, setSelectedFilterTags] = useState([]);
+    const [draftFilterTags, setDraftFilterTags] = useState([]);
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
     const [searchQuery, setSearchQuery] = useState(''); // State for search input
+    const filteredProducts = useMemo(() => {
+        const groups = new Map();
+        tagsList.forEach((tag) => {
+            if (!selectedFilterTags.includes(String(tag.tagId))) return;
+            const type = String(tag.type || '').trim().toLowerCase();
+            if (!groups.has(type)) groups.set(type, []);
+            groups.get(type).push(String(tag.tagId));
+        });
+        const query = searchQuery.trim().toLowerCase();
+        return allProducts.filter((product) => {
+            const productTags = new Set(String(product.tags || '').split(',').map((tag) => tag.trim()));
+            return (!query || String(product.design || '').toLowerCase().includes(query) || String(product.name || '').toLowerCase().includes(query))
+                && (selectedSize === 'All' || product.size === selectedSize)
+                && [...groups.values()].every((ids) => ids.some((id) => productTags.has(id)));
+        });
+    }, [allProducts, tagsList, selectedFilterTags, selectedSize, searchQuery]);
     const [file, setFile] = useState(null); 
         
     const [selectedProduct, setSelectedProduct] = useState(null);
@@ -370,7 +388,7 @@ export default function Products() {
             
         }
         catch (e){
-            
+            setSearchingTags(false);
             toast({
                 description: "Issue loading tags, try again later!",
               });
@@ -406,7 +424,6 @@ export default function Products() {
                     //         selectedTags.every((tagId) => product.tags.split(",").includes(tagId.toString()))
                     //     ))
                     //     : 
-                        setFilteredProducts(queryResult.data);
                         
                         setSearching(false);
                     // }
@@ -914,42 +931,10 @@ export default function Products() {
 
 
   // Function to handle search input change
-  const handleSearchChange = (e) => {
-    if(e.target.value.length == 0){
-        setSearchQuery('');
-        setAllProducts(allProducts);
-        setFilteredProducts(allProducts);
-    }
-    else {
-        const query = e.target.value.toLowerCase();
-        setSearchQuery(query);
-
-        // Filter the invoice based on the search query
-        const filtered = allProducts.filter(product => product.design.toLowerCase().includes(query) || product.name.toLowerCase().includes(query) );
-
-        if(filtered.length > 0){
-            // console.log('OK');
-            setFilteredProducts(filtered); // Update the filtered dealers list
-        }
-        else {
-            // console.log('NOT OK');
-            // getMatchingAllProducts(e.target.value.toLowerCase());
-        }
-    }
-  };
+  const handleSearchChange = (e) => setSearchQuery(e.target.value);
 
     // Filter the dealers list by states
-    async function filterBySize(e){
-        
-        setSelectedSize(e);
-        if(e == 'All'){
-            setFilteredProducts(allProducts);
-        }
-        else {
-            const filteredDealers = allProducts.filter(product => product.size === e);
-            setFilteredProducts(filteredDealers);
-        }
-    }
+    function filterBySize(value){ setSelectedSize(value); }
 
 
     const handleFileSelect = (e) => {
@@ -1454,23 +1439,17 @@ return (
                     {/* <div className="container mx-auto py-10"> */}
                     
 
-            {(filteredProducts.length > 0) ?
-            <div className='flex flex-row justify-between items-center'>
-                <div className='flex flex-row gap-4 items-center'>
+            <div className='flex flex-wrap justify-between items-center gap-3'>
+                <div className='flex flex-wrap gap-4 items-center'>
                     <Input
                         type="text"
                         placeholder="Search Designs..."
                         value={searchQuery}
                         onChange={handleSearchChange}
-                        className="my-2 w-[300px]" // You can adjust width and margin as needed
+                        className="my-2 w-full sm:w-[300px]"
                     />
 
-                    {(searchQuery.length > 0) ? <div className='pb-2 text-green-700 font-semibold text-xs'>{filteredProducts.length} matching designs</div> 
-                    : (selectedSize != 'All') ?
-                        <div className='pb-2 text-green-700 font-semibold text-xs'>{filteredProducts.length} {selectedSize} Designs</div>
-                        // : <div className='pb-2 text-green-700 font-semibold'>{allInvoicesFiltered.length} Dealers in {selectedSize.split('-')[1]}</div>
-                        // }
-                    : ''}
+                    {(searchQuery || selectedSize !== 'All' || selectedFilterTags.length > 0) ? <div className='pb-2 text-green-700 font-semibold text-xs'>{filteredProducts.length} matching designs</div> : null}
 
 
                     {searching ?
@@ -1482,31 +1461,54 @@ return (
                 </div>
 
                 
-                <div className='flex flex-row gap-4 items-center'>
+                <div className='flex flex-wrap gap-4 items-center'>
 
                     {/* {(selectedSize == 'All') ?
                         <div className='pb-2 text-slate-700 font-semibold'></div>
                         : <div className='pb-2 text-green-700 font-semibold text-xs'>{allInvoicesFiltered.length} Invoices with {selectedSize} status</div>
                     } */}
-                    {filteredProducts.length == 0 ?
-                        <div className="flex flex-row m-12">    
-                            <SpinnerGap className={`${styles.icon} ${styles.load}`} /> &nbsp;
-                            <p className={`${inter.className} ${styles.text3}`}>Loading ...</p> 
-                        </div>
-                        :
-                        <Select defaultValue={selectedSize} onValueChange={(e)=>filterBySize(e)} >
+                        <Select value={selectedSize} onValueChange={filterBySize} >
                             <SelectTrigger className="w-[180px]">
                                 <SelectValue placeholder="Filter by status" />
                             </SelectTrigger>
                             <SelectContent>
                                 <SelectGroup>
                                 <SelectItem key={'All'} value={'All'}>All sizes</SelectItem>
-                                {Array.from(new Set(filteredProducts.map(product => product.size))).map((size) => (
+                                {Array.from(new Set(allProducts.map(product => product.size).filter(Boolean))).sort().map((size) => (
                                 <SelectItem key={size} value={size} >{size}</SelectItem>))}
                                 </SelectGroup>
                             </SelectContent>
                         </Select>
-                    }
+                    <Dialog open={filtersOpen} onOpenChange={(open) => { setFiltersOpen(open); if (open) setDraftFilterTags([...selectedFilterTags]); }}>
+                        <DialogTrigger asChild>
+                            <Button variant="outline" disabled={searchingTags}><SlidersHorizontal className="mr-2 h-4 w-4" />Filters{selectedFilterTags.length ? ` (${selectedFilterTags.length})` : ''}</Button>
+                        </DialogTrigger>
+                        <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
+                            <DialogHeader><DialogTitle>Filter designs</DialogTitle><DialogDescription>Select one or more options in each category.</DialogDescription></DialogHeader>
+                            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto py-2">
+                                {Object.entries(groupedTags).sort(([a], [b]) => a.localeCompare(b)).map(([type, tags]) => (
+                                    <fieldset key={type} className="space-y-2">
+                                        <legend className="text-sm font-semibold">{type}</legend>
+                                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                            {tags.map((tag) => {
+                                                const id = String(tag.tagId);
+                                                return <label key={id} className="flex cursor-pointer items-center gap-2 rounded border px-3 py-2 text-sm hover:bg-muted/50">
+                                                    <Checkbox checked={draftFilterTags.includes(id)} onCheckedChange={(checked) => setDraftFilterTags((current) => checked === true ? [...current, id] : current.filter((value) => value !== id))} />
+                                                    <span>{tag.name}</span>
+                                                </label>;
+                                            })}
+                                        </div>
+                                    </fieldset>
+                                ))}
+                                {!searchingTags && tagsList.length === 0 ? <p className="text-sm text-muted-foreground">No filter options are available.</p> : null}
+                            </div>
+                            <DialogFooter className="gap-2 sm:gap-0">
+                                <Button variant="outline" onClick={() => setDraftFilterTags([])}>Clear filters</Button>
+                                <Button onClick={() => { setSelectedFilterTags(draftFilterTags); setFiltersOpen(false); }}>Apply filters</Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
+                    {(selectedFilterTags.length > 0 || selectedSize !== 'All' || searchQuery) ? <Button variant="ghost" onClick={() => { setSelectedFilterTags([]); setSelectedSize('All'); setSearchQuery(''); }}>Clear filters</Button> : null}
                     
                     <Button variant="outline" onClick={downloadAllDesigns} disabled={downloadingDesigns || downloadingDesignsWithBatches || downloadingSod}>
                         {downloadingDesigns ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowDown className="mr-2 h-4 w-4" />}
@@ -1524,8 +1526,6 @@ return (
                 {/* <Button variant="outline" onClick={()=>downloadNow()}> <ArrowDown className="mr-2 h-4 w-4"/> InOuting Students</Button> */}
                 {/* <Button variant="outline" onClick={()=>downloadNow()}> <ArrowDown className="mr-2 h-4 w-4"/> Download</Button> */}
             </div>
-            : ''    
-            }
 
         {downloadingDesigns || downloadingDesignsWithBatches || downloadingSod ? (
             <div className="my-2 flex justify-end">
@@ -1554,6 +1554,7 @@ return (
                     </TableRow>
                 </TableHeader>
                 <TableBody>
+                    {!searching && sortedProducts.length === 0 ? <TableRow><TableCell colSpan={9} className="py-12 text-center text-muted-foreground">No designs match the current search and filters.</TableCell></TableRow> : null}
                     
                     {(sortedProducts==null) ? '' :
                     sortedProducts.map((product) => (
@@ -1675,7 +1676,6 @@ return (
                                                                         const drop = (list) => list.filter(p => p.productId !== product.productId);
                                                                         setAllProducts(prev => drop(prev));
                                                                         setSearchedProducts(prev => drop(prev));
-                                                                        setFilteredProducts(prev => drop(prev));
                                                                     }
                                                                     else {
                                                                         toast({ description: queryResult.message || "Could not delete, try again later!" });
