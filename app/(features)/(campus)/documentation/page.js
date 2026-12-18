@@ -84,6 +84,18 @@ const guides = [
     tags: ['communication', 'dealer', 'follow-up'],
   },
   {
+    id: 'marketing-support',
+    section: 'sales',
+    title: 'Support',
+    href: '/marketing-support',
+    icon: MessageSquare,
+    summary: 'Read and reply to the messages dealers send to Marketing from the mobile app.',
+    purpose: 'Support is the shared Marketing inbox. Each dealer has one ongoing conversation that every Marketing user can see and answer.',
+    actions: ['Search for a dealer by name, ID, or mobile number.', 'Use Needs reply to list conversations where the dealer sent the last message.', 'Open a conversation to read its history and load earlier messages.', 'Write a reply and press Enter to send; use Shift + Enter for a new line.'],
+    rules: ['Support is available to users with the Marketing role.', 'A dealer starts the conversation from Contact Marketing on the app home screen.', 'The dealer receives an app notification for each reply.'],
+    tags: ['marketing', 'support', 'dealer', 'chat', 'communication'],
+  },
+  {
     id: 'feed',
     section: 'sales',
     title: 'Feed',

@@ -44,6 +44,9 @@ function buildSidebarUser(userData = {}) {
 }
 
 function getNavigationSections(role) {
+  if (String(role || '').toLowerCase() === 'marketing') {
+    return [{ title: 'Support', items: [{ title: 'Dealer messages', href: '/marketing-support', icon: MessageSquare }] }]
+  }
   const sections = []
 
   const overviewItems = []

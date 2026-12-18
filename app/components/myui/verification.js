@@ -82,7 +82,11 @@ export default function Vertification() {
             const obj = JSON.parse(decodeURIComponent(cookieValue))
             const role = obj.role?.toLocaleLowerCase()
 
-            if(['globaladmin', 'superadmin', 'salesmanager', 'salesexecutive', 'admin', 'outingadmin', 'outingissuer'].includes(role))
+            if(role === 'marketing') {
+                setSession(true)
+                router.replace('/marketing-support')
+            }
+            else if(['globaladmin', 'superadmin', 'salesmanager', 'salesexecutive', 'admin', 'outingadmin', 'outingissuer'].includes(role))
             {
                 setSession(true)
                 router.replace('/dashboard')
@@ -171,7 +175,7 @@ async function loginHere(){
 
                 // for now, only allow if user is admin
                 // if(resultData.data.role == 'admin' || resultData.data.role == 'SuperAdmin' || resultData.data.role == 'SalesManager' || resultData.data.role == 'SalesExecutive'){
-                if(resultData.data.role == 'SuperAdmin' || resultData.data.role == 'GlobalAdmin'){
+                if(resultData.data.role == 'SuperAdmin' || resultData.data.role == 'GlobalAdmin' || String(resultData.data.role).toLowerCase() === 'marketing'){
                     // otp sent
                     setotpSent(true)
                 }
@@ -311,7 +315,10 @@ function verifyOTP(){
             //     router.push('/dashboard')
             // }
             // else 
-            if(queryResult.data.role.toLocaleLowerCase() == 'GlobalAdmin'.toLocaleLowerCase() ||
+            if(queryResult.data.role.toLocaleLowerCase() == 'marketing') {
+                router.push('/marketing-support')
+            }
+            else if(queryResult.data.role.toLocaleLowerCase() == 'GlobalAdmin'.toLocaleLowerCase() ||
             queryResult.data.role.toLocaleLowerCase() == 'SuperAdmin'.toLocaleLowerCase() ||
             queryResult.data.role.toLocaleLowerCase() == 'SalesManager'.toLocaleLowerCase() ||
             queryResult.data.role.toLocaleLowerCase() == 'SalesExecutive'.toLocaleLowerCase()){
