@@ -2,6 +2,7 @@ import pool from '../../../db'
 import { Keyverify } from '../../../secretverify';
 import { send_notification } from '../../../send_notification';
 import { recordOrderAction, resolveOrderActionActor } from '../../orders/order-action-audit';
+import { teamOrderSummary } from '../team-order-summary';
 
 // API for updates to user data
 export async function GET(request,{params}) {
@@ -2981,7 +2982,7 @@ export async function GET(request,{params}) {
                         connection.release();
                         return Response.json({status: 400, message: 'A valid date range is required'}, {status: 400});
                     }
-                    if ((summaryOnly && !['user', 'dealer'].includes(summaryGroup)) || (orderedById && dealerId)) {
+                    if ((summaryOnly && !['user', 'dealer', 'team'].includes(summaryGroup)) || (orderedById && dealerId)) {
                         connection.release();
                         return Response.json({status: 400, message: 'Invalid order filter'}, {status: 400});
                     }
@@ -3000,6 +3001,21 @@ export async function GET(request,{params}) {
                     if (fromDate && toDate) {
                         extraConditions += ' AND ((DATE(o.createdOn) BETWEEN ? AND ?) OR (DATE(o.modifiedOn) BETWEEN ? AND ?))';
                         scopedParams.push(fromDate, toDate, fromDate, toDate);
+                    }
+                    if (summaryOnly && summaryGroup === 'team') {
+                        // Team totals: every order counts once for each person at or above
+                        // its orderer or its dealer in the mapTo hierarchy. Orders are
+                        // collected by cartId per person, so nothing is counted twice.
+                        const [carts] = await connection.query(`
+                            SELECT o.cartId, o.userId, o.dealerId
+                            FROM orders o
+                            ${joinCond}
+                            WHERE ${statusCond} o.isDeleted = 0 ${extraConditions}
+                            GROUP BY o.cartId, o.userId, o.dealerId`, scopedParams);
+                        const [users] = await connection.query('SELECT id, mapTo FROM user');
+                        connection.release();
+                        const teamRows = teamOrderSummary(carts, users);
+                        return Response.json({status: 200, summaryVersion: 1, summaryGroup, data: teamRows});
                     }
                     if (summaryOnly) {
                         const groupColumn = summaryGroup === 'dealer' ? 'o.dealerId' : 'o.userId';
