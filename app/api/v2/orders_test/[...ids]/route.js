@@ -3007,7 +3007,10 @@ export async function GET(request,{params}) {
                         // its orderer or its dealer in the mapTo hierarchy. Orders are
                         // collected by cartId per person, so nothing is counted twice.
                         const [carts] = await connection.query(`
-                            SELECT o.cartId, o.userId, o.dealerId
+                            SELECT o.cartId, o.userId, o.dealerId,
+                                COALESCE(SUM(o.requestedQty), 0) AS totalRequestedQty,
+                                COALESCE(SUM(o.approvedQty), 0) AS totalApprovedQty,
+                                COALESCE(SUM(o.productionQty), 0) AS totalProductionQty
                             FROM orders o
                             ${joinCond}
                             WHERE ${statusCond} o.isDeleted = 0 ${extraConditions}
