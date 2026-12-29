@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import {
   BarChart3,
   BookOpen,
+  CalendarDays,
   CheckCircle,
   FileText,
   LayoutDashboard,
@@ -75,6 +76,7 @@ function getNavigationSections(role) {
     operationsItems.push(
       { title: "Designs", href: "/designs", icon: Package2 },
       { title: "Orders", href: "/orders", icon: ScrollText },
+      { title: "Production calendar", href: "/production-calendar", icon: CalendarDays },
       { title: "App Reports", href: "/appreports", icon: BarChart3 },
       { title: "Forecast", href: "/forecast", icon: TrendingUp }
     )
