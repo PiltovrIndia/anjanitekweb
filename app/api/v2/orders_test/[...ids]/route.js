@@ -3,6 +3,7 @@ import { Keyverify } from '../../../secretverify';
 import { send_notification } from '../../../send_notification';
 import { recordOrderAction, resolveOrderActionActor } from '../../orders/order-action-audit';
 import { teamOrderSummary } from '../team-order-summary';
+import { mobileOrderPage } from '../mobile-order-page';
 
 // API for updates to user data
 export async function GET(request,{params}) {
@@ -2878,6 +2879,19 @@ export async function GET(request,{params}) {
                         message: 'Failed to change the order item to PRM',
                         error: error.message,
                     });
+                } finally {
+                    connection.release();
+                }
+            }
+            // Mobile orders list paged by whole orders; see mobile-order-page.js. U0 stays for older app versions.
+            // /U0.19/$selectedStatus/$offset/$role/$id/$sortBy
+            else if(params.ids[1] == 'U0.19'){
+                try {
+                    const page = await mobileOrderPage(connection, params.ids, new URL(request.url).searchParams, groupOrdersByCart);
+                    return Response.json(page.body, {status: page.httpStatus});
+                } catch (error) {
+                    console.error('Mobile order list failed', error.code || error.name);
+                    return Response.json({status: 500, message: 'Could not load orders'}, {status: 500});
                 } finally {
                     connection.release();
                 }
