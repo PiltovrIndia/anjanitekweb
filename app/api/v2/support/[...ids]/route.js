@@ -7,6 +7,7 @@ import { send_notification } from '../../../send_notification'
 // GET  /api/v2/support/{pass}/conversations?userId=                          all conversations (Marketing, SuperAdmin)
 // GET  /api/v2/support/{pass}/messages?userId=&conversationId=&before=       latest 50 messages, or the 50 before an id
 // GET  /api/v2/support/{pass}/unread?userId=                                 number of unread replies (dealer)
+// GET  /api/v2/support/{pass}/contact?userId=                                the marketing person shown to dealers
 // POST /api/v2/support/{pass}/messages  { userId, conversationId, message, clientMessageId }
 // POST /api/v2/support/{pass}/read      { userId, conversationId, lastMessageId }
 //
@@ -75,6 +76,13 @@ export async function GET(request, { params }) {
                  JOIN support_messages m ON m.conversation_id = c.id AND m.id > c.dealer_read_id AND m.sender_id <> c.dealer_id
                  WHERE c.dealer_id = ?`, [actor.id])
             return json({ unread: Number(rows[0].unread) })
+        }
+
+        if (params.ids[1] === 'contact') {
+            // The longest-serving active Marketing user is the dealers' contact; the photo is looked up by id.
+            const [rows] = await db.execute(
+                "SELECT id, name FROM user WHERE LOWER(role) = 'marketing' AND isActive = 1 ORDER BY id LIMIT 1")
+            return json({ data: rows.length ? { id: String(rows[0].id), name: String(rows[0].name || '').trim() } : null })
         }
 
         if (params.ids[1] === 'messages') {
