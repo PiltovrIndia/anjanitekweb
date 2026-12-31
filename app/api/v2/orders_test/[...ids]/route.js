@@ -2578,6 +2578,55 @@ export async function GET(request,{params}) {
                     connection.release();
                 }
             }
+            // Dispatch every Sale Order item of a cart at once, without changing stock reservations.
+            // Items in other statuses are left as they are. All or nothing.
+            // /U0.18.1/$cartId/$actorId
+            else if (params.ids[1] === 'U0.18.1') {
+                const cartId = decodeURIComponent(params.ids[2] || '');
+                const actorId = params.ids[3];
+                try {
+                    await connection.beginTransaction();
+                    const [actors] = await connection.query(
+                        'SELECT id, name, role FROM user WHERE id = ? AND isActive = 1 LIMIT 1',
+                        [actorId || '']
+                    );
+                    const actor = actors[0];
+                    if (!actor || !['GlobalAdmin', 'SuperAdmin'].includes(actor.role)) {
+                        await connection.rollback();
+                        return Response.json({ status: 403, success: false, message: 'An active administrator is required to dispatch orders' }, { status: 403 });
+                    }
+                    const [items] = await connection.query(
+                        'SELECT id, cartId, status FROM orders WHERE cartId = ? AND isDeleted = 0 FOR UPDATE',
+                        [cartId]
+                    );
+                    if (items.length === 0) {
+                        await connection.rollback();
+                        return Response.json({ status: 404, success: false, message: 'Order not found' });
+                    }
+                    const saleOrderItems = items.filter((item) => item.status === 'SaleOrder');
+                    if (saleOrderItems.length === 0) {
+                        await connection.rollback();
+                        return Response.json({ status: 409, success: false, message: 'This order has no Sale Order items to dispatch' });
+                    }
+                    const [[clock]] = await connection.query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS actionOn");
+                    const ids = saleOrderItems.map((item) => item.id);
+                    await connection.query("UPDATE orders SET status = 'Dispatched', modifiedOn = ? WHERE id IN (?)", [clock.actionOn, ids]);
+                    for (const item of saleOrderItems) {
+                        await recordOrderAction(connection, { orderId: item.id, cartId: item.cartId, actor, actionType: 'Dispatched', actionOn: clock.actionOn });
+                    }
+                    await connection.commit();
+                    return Response.json({ status: 200, success: true, message: `${ids.length} order item${ids.length === 1 ? '' : 's'} dispatched`, data: {
+                        cartId, orderIds: ids, skipped: items.length - ids.length,
+                        modifiedOn: clock.actionOn, lastActionOn: clock.actionOn,
+                        lastActionById: actor.id, lastActionByName: actor.name, lastActionType: 'Dispatched',
+                    } });
+                } catch (error) {
+                    await connection.rollback();
+                    return Response.json({ status: 500, success: false, message: 'Failed to dispatch order' });
+                } finally {
+                    connection.release();
+                }
+            }
             // change a PRM order item to STD when its full requested quantity is available
             // /U0.11/$orderId/$actorId/$actionDate?notes=
             else if (params.ids[1] === "U0.11") {

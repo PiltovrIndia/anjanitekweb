@@ -183,6 +183,16 @@ fetch("/api/v2/reservations/"+pass+"/"+path+"/"+reservationId+"/"+status+"/"+qty
     },
 });
 
+const isProductionStopped = (product) => Number(product?.productionStopped || 0) === 1;
+
+// SuperAdmin and StockAdmin can mark designs Stop production / In production.
+const changeProductionStatus = (pass, userId, designs, stopped) =>
+fetch("/api/v2/design_production/"+pass+"/status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, designs, stopped }),
+});
+
 // pass state variable and the method to update state variable
 export default function Products() {
     
@@ -200,6 +210,16 @@ export default function Products() {
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
     const [searchQuery, setSearchQuery] = useState(''); // State for search input
+    const [productionFilter, setProductionFilter] = useState('All'); // All | InProduction | Stopped
+    const [selectedDesigns, setSelectedDesigns] = useState(() => new Set());
+    const [updatingProduction, setUpdatingProduction] = useState(false);
+    const selectionAnchor = useRef(null); // last clicked row, for Shift-click ranges
+    const dragSelect = useRef(null); // { value } while dragging down the select boxes
+    useEffect(() => {
+        const stop = () => { dragSelect.current = null; };
+        window.addEventListener('mouseup', stop);
+        return () => window.removeEventListener('mouseup', stop);
+    }, []);
     const filteredProducts = useMemo(() => {
         const groups = new Map();
         tagsList.forEach((tag) => {
@@ -213,9 +233,10 @@ export default function Products() {
             const productTags = new Set(String(product.tags || '').split(',').map((tag) => tag.trim()));
             return (!query || String(product.design || '').toLowerCase().includes(query) || String(product.name || '').toLowerCase().includes(query))
                 && (selectedSize === 'All' || product.size === selectedSize)
+                && (productionFilter === 'All' || (productionFilter === 'Stopped') === isProductionStopped(product))
                 && [...groups.values()].every((ids) => ids.some((id) => productTags.has(id)));
         });
-    }, [allProducts, tagsList, selectedFilterTags, selectedSize, searchQuery]);
+    }, [allProducts, tagsList, selectedFilterTags, selectedSize, searchQuery, productionFilter]);
     const [file, setFile] = useState(null); 
         
     const [selectedProduct, setSelectedProduct] = useState(null);
@@ -1242,6 +1263,65 @@ export default function Products() {
         })
         : filteredProducts;
 
+    const canManageProduction = ['superadmin', 'stockadmin'].includes(String(user?.role || '').toLowerCase());
+    const visibleDesigns = sortedProducts.map((product) => String(product.design));
+    const shownSelected = visibleDesigns.filter((design) => selectedDesigns.has(design)).length;
+
+    const setDesignsSelected = (designs, value) => setSelectedDesigns((current) => {
+        const next = new Set(current);
+        designs.forEach((design) => value ? next.add(design) : next.delete(design));
+        return next;
+    });
+
+    // Click a box to toggle it, Shift-click to select the range from the last click,
+    // or hold and drag down the boxes to select (or clear) every row passed over.
+    const startRowSelect = (event, index) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const design = visibleDesigns[index];
+        const value = !selectedDesigns.has(design);
+        if (event.shiftKey && selectionAnchor.current !== null && selectionAnchor.current < visibleDesigns.length) {
+            const from = Math.min(selectionAnchor.current, index);
+            const to = Math.max(selectionAnchor.current, index);
+            setDesignsSelected(visibleDesigns.slice(from, to + 1), value);
+        } else {
+            setDesignsSelected([design], value);
+        }
+        selectionAnchor.current = index;
+        dragSelect.current = { value };
+    };
+    const continueRowSelect = (index) => {
+        if (!dragSelect.current) return;
+        setDesignsSelected([visibleDesigns[index]], dragSelect.current.value);
+    };
+
+    async function updateProduction(stopped) {
+        const designs = [...selectedDesigns];
+        if (designs.length === 0 || !user?.id) return;
+        const label = stopped ? 'Stop production' : 'In production';
+        const count = `${designs.length} design${designs.length === 1 ? '' : 's'}`;
+        if (!window.confirm(stopped
+            ? `Stop production for ${count}? Users can then order premium stock only up to what is available.`
+            : `Move ${count} back to In production? Users can again order premium stock beyond what is available.`)) return;
+        setUpdatingProduction(true);
+        try {
+            const result = await changeProductionStatus(process.env.NEXT_PUBLIC_API_PASS, user.id, designs, stopped);
+            const data = await result.json().catch(() => ({}));
+            if (!result.ok) throw new Error(data.error || 'Could not update production status. Try again.');
+            const changed = new Set(designs);
+            setAllProducts((current) => current.map((product) => changed.has(String(product.design))
+                ? { ...product, productionStopped: stopped ? 1 : 0 }
+                : product));
+            setSelectedDesigns(new Set());
+            selectionAnchor.current = null;
+            toast({ description: `${count} marked ${label}.` });
+        } catch (e) {
+            toast({ description: e.message || 'Could not update production status. Try again.' });
+        } finally {
+            setUpdatingProduction(false);
+        }
+    }
+
     const sortIcon = (key) => sortConfig.key !== key
         ? <ArrowUpDown className="inline-block ml-1 h-3 w-3 text-slate-400" />
         : sortConfig.direction === 'asc'
@@ -1449,7 +1529,7 @@ return (
                         className="my-2 w-full sm:w-[300px]"
                     />
 
-                    {(searchQuery || selectedSize !== 'All' || selectedFilterTags.length > 0) ? <div className='pb-2 text-green-700 font-semibold text-xs'>{filteredProducts.length} matching designs</div> : null}
+                    {(searchQuery || selectedSize !== 'All' || productionFilter !== 'All' || selectedFilterTags.length > 0) ? <div className='pb-2 text-green-700 font-semibold text-xs'>{filteredProducts.length} matching designs</div> : null}
 
 
                     {searching ?
@@ -1479,6 +1559,16 @@ return (
                                 </SelectGroup>
                             </SelectContent>
                         </Select>
+                    <Select value={productionFilter} onValueChange={setProductionFilter}>
+                        <SelectTrigger className="w-[170px]" aria-label="Filter by production">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="All">All production</SelectItem>
+                            <SelectItem value="InProduction">In production</SelectItem>
+                            <SelectItem value="Stopped">Stop production</SelectItem>
+                        </SelectContent>
+                    </Select>
                     <Dialog open={filtersOpen} onOpenChange={(open) => { setFiltersOpen(open); if (open) setDraftFilterTags([...selectedFilterTags]); }}>
                         <DialogTrigger asChild>
                             <Button variant="outline" disabled={searchingTags}><SlidersHorizontal className="mr-2 h-4 w-4" />Filters{selectedFilterTags.length ? ` (${selectedFilterTags.length})` : ''}</Button>
@@ -1508,7 +1598,7 @@ return (
                             </DialogFooter>
                         </DialogContent>
                     </Dialog>
-                    {(selectedFilterTags.length > 0 || selectedSize !== 'All' || searchQuery) ? <Button variant="ghost" onClick={() => { setSelectedFilterTags([]); setSelectedSize('All'); setSearchQuery(''); }}>Clear filters</Button> : null}
+                    {(selectedFilterTags.length > 0 || selectedSize !== 'All' || productionFilter !== 'All' || searchQuery) ? <Button variant="ghost" onClick={() => { setSelectedFilterTags([]); setSelectedSize('All'); setProductionFilter('All'); setSearchQuery(''); }}>Clear filters</Button> : null}
                     
                     <Button variant="outline" onClick={downloadAllDesigns} disabled={downloadingDesigns || downloadingDesignsWithBatches || downloadingSod}>
                         {downloadingDesigns ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowDown className="mr-2 h-4 w-4" />}
@@ -1536,12 +1626,33 @@ return (
             </div>
         ) : null}
 
+        {canManageProduction && selectedDesigns.size > 0 ? (
+            <div className="sticky top-0 z-20 my-2 flex flex-wrap items-center gap-3 rounded-md border border-slate-300 bg-white px-4 py-2 shadow-sm" role="region" aria-label="Selected designs">
+                <span className="text-sm font-semibold">{selectedDesigns.size} selected{shownSelected < selectedDesigns.size ? ` (${shownSelected} shown)` : ''}</span>
+                <Button size="sm" className="bg-amber-600 hover:bg-amber-700 text-white" disabled={updatingProduction} onClick={() => updateProduction(true)}>
+                    {updatingProduction ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Stop production
+                </Button>
+                <Button size="sm" variant="outline" disabled={updatingProduction} onClick={() => updateProduction(false)}>In production</Button>
+                <Button size="sm" variant="ghost" disabled={updatingProduction} onClick={() => { setSelectedDesigns(new Set()); selectionAnchor.current = null; }}>Clear selection</Button>
+                <span className="text-xs text-slate-500">Drag down the boxes or Shift-click to select a range.</span>
+            </div>
+        ) : null}
+
         <Card>
             {/* <div> */}
                         <Table>
             {/* <Table> */}
                 <TableHeader>
                     <TableRow>
+                        {canManageProduction ? (
+                            <TableHead className="w-10">
+                                <Checkbox
+                                    aria-label="Select all shown designs"
+                                    checked={visibleDesigns.length > 0 && shownSelected === visibleDesigns.length ? true : shownSelected > 0 ? 'indeterminate' : false}
+                                    onCheckedChange={(checked) => setDesignsSelected(visibleDesigns, checked === true)}
+                                />
+                            </TableHead>
+                        ) : null}
                         <TableHead className='cursor-pointer select-none' onClick={() => handleSort('name')}>Design{sortIcon('name')}</TableHead>
                         <TableHead className='cursor-pointer select-none' onClick={() => handleSort('design')}>Design Number{sortIcon('design')}</TableHead>
                         <TableHead className='cursor-pointer select-none' onClick={() => handleSort('size')}>Size{sortIcon('size')}</TableHead>
@@ -1554,11 +1665,21 @@ return (
                     </TableRow>
                 </TableHeader>
                 <TableBody>
-                    {!searching && sortedProducts.length === 0 ? <TableRow><TableCell colSpan={9} className="py-12 text-center text-muted-foreground">No designs match the current search and filters.</TableCell></TableRow> : null}
+                    {!searching && sortedProducts.length === 0 ? <TableRow><TableCell colSpan={canManageProduction ? 10 : 9} className="py-12 text-center text-muted-foreground">No designs match the current search and filters.</TableCell></TableRow> : null}
                     
                     {(sortedProducts==null) ? '' :
-                    sortedProducts.map((product) => (
-                        <TableRow key={product.id}>
+                    sortedProducts.map((product, index) => (
+                        <TableRow key={product.id} onMouseEnter={() => continueRowSelect(index)} data-state={selectedDesigns.has(String(product.design)) ? 'selected' : undefined}>
+                            {canManageProduction ? (
+                                <TableCell className="w-10 cursor-pointer select-none" onMouseDown={(event) => startRowSelect(event, index)}>
+                                    <Checkbox
+                                        className="pointer-events-none"
+                                        aria-label={`Select ${product.design}`}
+                                        checked={selectedDesigns.has(String(product.design))}
+                                        onCheckedChange={(checked) => setDesignsSelected([String(product.design)], checked === true)}
+                                    />
+                                </TableCell>
+                            ) : null}
                             <TableCell>
                                 {/* <div className='flex flex-row gap-2 items-center text-blue-600 font-semibold py-4 w-max cursor-pointer' onClick={() => handleRowClick(product)}> {product.name} </div> */}
 
@@ -2094,6 +2215,7 @@ return (
                             <TableCell>
                                 <div className="w-fit font-mono">
                                     {product.design} 
+                                    {isProductionStopped(product) ? <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-800">Stop production</span> : null}
                                     {/* <br/><span className='text-muted-foreground text-xs font-normal'>{row.billTo}</span>  */}
                                 </div>
                             </TableCell>

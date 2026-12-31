@@ -207,6 +207,10 @@ fetch(`/api/v2/orders_test/${pass}/U0.15/${orderId}/${actorId}/${actionDate}`, {
 const dispatchOrderAPI = (pass, orderId, actorId) =>
 fetch(`/api/v2/orders_test/${pass}/U0.18/${orderId}/${actorId}`, { method: 'GET' });
 
+// Dispatches every Sale Order item of a cart in one go.
+const dispatchCartAPI = (pass, cartId, actorId) =>
+fetch(`/api/v2/orders_test/${pass}/U0.18.1/${encodeURIComponent(cartId)}/${actorId}`, { method: 'GET' });
+
 const rejectSaleOrderAPI = async (pass, orderId, actorId, actionDate, reason) =>
 fetch(`/api/v2/orders_test/${pass}/U0.17/${orderId}/${actorId}/${actionDate}?${new URLSearchParams({ reason }).toString()}`, {
     method: 'GET',
@@ -394,6 +398,7 @@ export default function OrdersV2() {
     const [saleOrderRejectReason, setSaleOrderRejectReason] = useState('')
     const [saleOrderRejectingId, setSaleOrderRejectingId] = useState(null)
     const [dispatchingOrderId, setDispatchingOrderId] = useState(null)
+    const [dispatchingCartId, setDispatchingCartId] = useState(null)
     const reviewDesignTimer = useRef(null)
     const reviewDesignRef = useRef(null)
     const ordersEndRef = useRef(null)
@@ -1737,7 +1742,7 @@ export default function OrdersV2() {
 
     async function handleDispatchOrder(order, event) {
         event?.stopPropagation();
-        if (!canRejectSaleOrders || dispatchingOrderId || !order?.id) return;
+        if (!canRejectSaleOrders || dispatchingOrderId || dispatchingCartId || !order?.id) return;
         if (!window.confirm(`Dispatch ${order.design || 'this order item'}? This item will become read-only.`)) return;
         setDispatchingOrderId(order.id);
         try {
@@ -1757,6 +1762,37 @@ export default function OrdersV2() {
             toast({ description: error.message || 'Failed to dispatch order item' });
         } finally {
             setDispatchingOrderId(null);
+        }
+    }
+
+    async function handleDispatchCart(group, event) {
+        event?.stopPropagation();
+        if (!canRejectSaleOrders || dispatchingOrderId || dispatchingCartId || !group?.cartId) return;
+        const rows = group.rows?.length ? group.rows : [group.first];
+        const saleOrderCount = rows.filter((row) => row?.status === 'SaleOrder').length;
+        if (saleOrderCount === 0) return;
+        const others = rows.length - saleOrderCount;
+        const items = `${saleOrderCount} Sale Order item${saleOrderCount === 1 ? '' : 's'}`;
+        if (!window.confirm(`Dispatch ${items} in order ${group.cartId}? They will become read-only.${others > 0 ? ` The other ${others} item${others === 1 ? '' : 's'} stay as they are.` : ''}`)) return;
+        setDispatchingCartId(group.cartId);
+        try {
+            const response = await dispatchCartAPI(process.env.NEXT_PUBLIC_API_PASS, group.cartId, user?.id);
+            const result = await response.json();
+            if (!response.ok || result.status !== 200) throw new Error(result.message || 'Failed to dispatch order');
+            const { orderIds = [], modifiedOn, lastActionById, lastActionByName, lastActionType, lastActionOn } = result.data || {};
+            const dispatched = new Set(orderIds.map(String));
+            const patch = { status: 'Dispatched', modifiedOn, lastActionById, lastActionByName, lastActionType, lastActionOn };
+            setOrders((previous) => previous.map((current) => {
+                if (current.cartId !== group.cartId || !current.rows) return current;
+                const updated = current.rows.map((row) => dispatched.has(String(row.id)) ? { ...row, ...patch } : row);
+                return { ...current, rows: updated, first: updated[0], statuses: getStatusCounts(updated),
+                    lastActionById, lastActionByName, lastActionType, lastActionOn };
+            }));
+            toast({ description: result.message || 'Order dispatched.' });
+        } catch (error) {
+            toast({ description: error.message || 'Failed to dispatch order' });
+        } finally {
+            setDispatchingCartId(null);
         }
     }
 
@@ -2998,7 +3034,8 @@ return (
                                                     const hasReviewableItems = groupRows.some((row) => ['Submitted', 'InReview'].includes(row?.status));
                                                     const saleOrderEligible = groupRows.some(r => r?.status === 'Approved') && !groupRows.some(r => ['Submitted', 'InReview'].includes(r?.status));
                                                     const isMarking = saleOrderCartId === group.cartId;
-                                                    const isAnySaleOrderActionPending = Boolean(saleOrderCartId || saleOrderOrderId || saleOrderRejectingId || dispatchingOrderId);
+                                                    const isAnySaleOrderActionPending = Boolean(saleOrderCartId || saleOrderOrderId || saleOrderRejectingId || dispatchingOrderId || dispatchingCartId);
+                                                    const cartSaleOrderCount = groupRows.filter((row) => row?.status === 'SaleOrder').length;
                                                     const isDownloadingCart = downloadingCartId === group.cartId;
                                                     const isDownloadingSod = downloadingSodCartId === group.cartId;
                                                     const downloadButton = (
@@ -3065,6 +3102,17 @@ return (
                                                             {dispatchingOrderId === group.first.id ? <SpinnerGap className="h-4 w-4 animate-spin" /> : 'Dispatch order'}
                                                         </Button>
                                                     ) : null;
+                                                    const dispatchCartButton = canRejectSaleOrders && cartSaleOrderCount > 0 ? (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            title={`Dispatch ${cartSaleOrderCount} Sale Order item${cartSaleOrderCount === 1 ? '' : 's'} in ${group.cartId}`}
+                                                            disabled={isAnySaleOrderActionPending}
+                                                            onClick={(event) => handleDispatchCart(group, event)}
+                                                        >
+                                                            {dispatchingCartId === group.cartId ? <SpinnerGap className="h-4 w-4 animate-spin" /> : `Dispatch order${cartSaleOrderCount < groupRows.length ? ` (${cartSaleOrderCount})` : ''}`}
+                                                        </Button>
+                                                    ) : null;
                                                     const sodButton = (
                                                         <Button
                                                             size="sm"
@@ -3084,6 +3132,7 @@ return (
                                                             {downloadButton}
                                                             {reviewBasketButton}
                                                             {saleOrderButton}
+                                                            {dispatchCartButton}
                                                             {sodButton}
                                                             {/* <span className="text-xs font-medium text-slate-500">
                                                                 {isExpanded ? 'Hide items' : 'View items'}
@@ -3230,7 +3279,7 @@ return (
                                                             </Button>
                                                         ) : null}
                                                         {canRejectSaleOrders && res.status === 'SaleOrder' ? (
-                                                            <Button size="sm" variant="outline" disabled={Boolean(dispatchingOrderId || saleOrderCartId || saleOrderOrderId || saleOrderRejectingId)} onClick={(event) => handleDispatchOrder(res, event)}>
+                                                            <Button size="sm" variant="outline" disabled={Boolean(dispatchingOrderId || dispatchingCartId || saleOrderCartId || saleOrderOrderId || saleOrderRejectingId)} onClick={(event) => handleDispatchOrder(res, event)}>
                                                                 {dispatchingOrderId === res.id ? <SpinnerGap className="h-4 w-4 animate-spin" /> : 'Dispatch order'}
                                                             </Button>
                                                         ) : null}
