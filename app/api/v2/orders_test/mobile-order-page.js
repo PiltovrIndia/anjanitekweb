@@ -5,6 +5,8 @@
 //
 // offset counts orders. A page is up to PAGE_SIZE orders, each with all of its
 // items that match the filters, so an order is never split across two pages.
+// The date range is on each item's createdOn only: an older item edited inside
+// the range is not listed. An order's date is its earliest listed item's.
 // The response matches U0 (status, data grouped by cart, filtersApplied) and adds
 // hasMore and nextOffset.
 //
@@ -80,6 +82,19 @@ export function inPageOrder(groups, cartIds) {
     return [...groups].sort((a, b) => (position.get(String(a.cartId)) ?? 0) - (position.get(String(b.cartId)) ?? 0))
 }
 
+// An order's date is the earliest createdOn among its listed items.
+export function withEarliestDate(groups) {
+    for (const group of groups) {
+        let earliest = null
+        for (const item of group.items || []) {
+            const time = new Date(item.createdOn).getTime()
+            if (!Number.isNaN(time) && (earliest === null || time < earliest.time)) earliest = { time, value: item.createdOn }
+        }
+        if (earliest) group.createdOn = earliest.value
+    }
+    return groups
+}
+
 // groupOrdersByCart is the route's own grouping, so both lists build orders the same way.
 export async function mobileOrderPage(connection, ids, searchParams, groupOrdersByCart) {
     const request = readRequest(ids, searchParams)
@@ -108,8 +123,9 @@ export async function mobileOrderPage(connection, ids, searchParams, groupOrders
         filterParams.push(dealerId)
     }
     if (fromDate && toDate) {
-        filters += ' AND ((DATE(o.createdOn) BETWEEN ? AND ?) OR (DATE(o.modifiedOn) BETWEEN ? AND ?))'
-        filterParams.push(fromDate, toDate, fromDate, toDate)
+        // Whole days, written so an index on createdOn can be used.
+        filters += ' AND o.createdOn >= ? AND o.createdOn < DATE_ADD(?, INTERVAL 1 DAY)'
+        filterParams.push(fromDate, toDate)
     }
     const where = `${scope.where} o.isDeleted = 0 ${filters}`
     const whereParams = [...scope.params, ...filterParams]
@@ -170,7 +186,7 @@ export async function mobileOrderPage(connection, ids, searchParams, groupOrders
         httpStatus: 200,
         body: {
             status: 200,
-            data: inPageOrder(groupOrdersByCart(rows), cartIds),
+            data: inPageOrder(withEarliestDate(groupOrdersByCart(rows)), cartIds),
             hasMore,
             nextOffset: offset + cartIds.length,
             filtersApplied,

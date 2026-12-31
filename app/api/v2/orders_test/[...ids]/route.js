@@ -3012,7 +3012,11 @@ export async function GET(request,{params}) {
                         extraConditions += ' AND o.dealerId = ?';
                         scopedParams.push(dealerId);
                     }
-                    if (fromDate && toDate) {
+                    if (fromDate && toDate && options.get('dateBy') === 'createdOn') {
+                        // Newer apps: the range is on createdOn only, matching the U0.19 list.
+                        extraConditions += ' AND o.createdOn >= ? AND o.createdOn < DATE_ADD(?, INTERVAL 1 DAY)';
+                        scopedParams.push(fromDate, toDate);
+                    } else if (fromDate && toDate) {
                         extraConditions += ' AND ((DATE(o.createdOn) BETWEEN ? AND ?) OR (DATE(o.modifiedOn) BETWEEN ? AND ?))';
                         scopedParams.push(fromDate, toDate, fromDate, toDate);
                     }
